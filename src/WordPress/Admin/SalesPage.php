@@ -147,12 +147,13 @@ final class SalesPage
 
         // Live-Check 64 (30.11.): beside the navigation «Artikel» kept almost nothing — the default actions width (21em) took the row,
         // so the actions column is narrow. Ranked columns hid Käufer and Stand already at 1137 px (Live-Check 64b), so none here.
+        // Live-Check 65: fixed em widths left «Artikel» 52 px at 1137 px; shares of the row leave it about half of it at any width.
         return $html . ListPage::table([
-            [__('Verkauft am', 'taxmod-sales'), '8em'],
-            [__('Verkauf', 'taxmod-sales'), '11em'],
-            [__('Käufer', 'taxmod-sales'), '9em'],
+            [__('Verkauft am', 'taxmod-sales'), '12%'],
+            [__('Verkauf', 'taxmod-sales'), '16%'],
+            [__('Käufer', 'taxmod-sales'), '14%'],
             [__('Artikel', 'taxmod-sales')],
-            [__('Stand', 'taxmod-sales'), '7em'],
+            [__('Stand', 'taxmod-sales'), '10%'],
         ], $rows, '', false, '6em');
     }
 
