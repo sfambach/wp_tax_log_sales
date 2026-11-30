@@ -146,13 +146,14 @@ final class SalesPage
         }
 
         // Live-Check 64 (30.11.): beside the navigation «Artikel» kept almost nothing — the fixed columns and the default actions width
-        // (21em, for several buttons) took the row. One button needs little; Käufer and Stand give way on a narrow screen (D-1462).
+        // already at 1137 px (Live-Check 64b), so no column ranks here.
+        // already at 1137 px and the details rows showed «Lädt …» (Live-Check 64b), so no column ranks here.
         return $html . ListPage::table([
             [__('Verkauft am', 'taxmod-sales'), '8em'],
             [__('Verkauf', 'taxmod-sales'), '11em'],
-            [__('Käufer', 'taxmod-sales'), '9em', '', '', true],
+            [__('Käufer', 'taxmod-sales'), '9em'],
             [__('Artikel', 'taxmod-sales')],
-            [__('Stand', 'taxmod-sales'), '7em', '', '', true],
+            [__('Stand', 'taxmod-sales'), '7em'],
         ], $rows, '', false, '6em');
     }
 
