@@ -145,14 +145,14 @@ final class SalesPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('Keine Verkäufe.', 'taxmod-sales') . '</td></tr>';
         }
 
-        // Live-Check 64 (30.11.): beside the navigation «Artikel» kept almost nothing — the fixed columns and the default actions width
-        // (21em, for several buttons) took the row. One button needs little; Käufer and Stand give way on a narrow screen (D-1462).
+        // Live-Check 64 (30.11.): beside the navigation «Artikel» kept almost nothing — the default actions width (21em) took the row,
+        // so the actions column is narrow. Ranked columns hid Käufer and Stand already at 1137 px (Live-Check 64b), so none here.
         return $html . ListPage::table([
             [__('Verkauft am', 'taxmod-sales'), '8em'],
             [__('Verkauf', 'taxmod-sales'), '11em'],
-            [__('Käufer', 'taxmod-sales'), '9em', '', '', true],
+            [__('Käufer', 'taxmod-sales'), '9em'],
             [__('Artikel', 'taxmod-sales')],
-            [__('Stand', 'taxmod-sales'), '7em', '', '', true],
+            [__('Stand', 'taxmod-sales'), '7em'],
         ], $rows, '', false, '6em');
     }
 
