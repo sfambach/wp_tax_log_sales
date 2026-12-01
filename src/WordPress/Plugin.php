@@ -13,7 +13,7 @@ use TaxmodSales\WordPress\Admin\StagePage;
  */
 final class Plugin
 {
-    public const VERSION = '0.0.19';
+    public const VERSION = '0.0.20';
 
     /** The page's address, owned here so the boot names it without compiling the page (D-1187). */
     public const PAGE = 'taxmod-verkauf';
@@ -40,6 +40,8 @@ final class Plugin
             return;
         }
 
+        // D-1632: the right «Verkauf» and the role «Versand/Verkauf» are this module's, not the modeller's.
+        SalesRights::boot();
         add_action('admin_init', [SalesService::class, 'handOverStructure']);
         // D-1394: the roles this module reads, so the modeller can say which are not set on this site.
         add_filter('taxmod_roles', static function (array $roles): array {
@@ -67,7 +69,7 @@ final class Plugin
                 'slug'   => self::PAGE,
                 'label'  => __('Verkäufe', 'taxmod-sales'),
                 'area'   => 'outbound',
-                'capability' => \Taxmod\WordPress\Rights::SELL,
+                'capability' => SalesRights::SELL,
                 'render' => static fn (): string => (new SalesPage())->render(),
             ];
 
@@ -80,7 +82,7 @@ final class Plugin
                     'slug'     => StagePage::slug($stage),
                     'label'    => $counts === null ? $names[$stage] : sprintf('%s (%s)', $names[$stage], \Taxmod\WordPress\Admin\ListPage::number($counts[$stage] ?? 0, 0)),
                     'area'     => 'outbound',
-                    'capability' => \Taxmod\WordPress\Rights::SELL,
+                    'capability' => SalesRights::SELL,
                     'render'   => static fn (): string => (new StagePage($stage))->render(),
                 ];
             }
@@ -89,7 +91,7 @@ final class Plugin
         });
 
         // D-1258/D-1528: the Warenausgang's process bar on its tile page comes from here, before the eBay page's own (priority 10).
-        add_filter('taxmod_logistics_process_bar', static fn (string $html, string $area): string => $area === 'outbound' && $html === '' && current_user_can(\Taxmod\WordPress\Rights::SELL)
+        add_filter('taxmod_logistics_process_bar', static fn (string $html, string $area): string => $area === 'outbound' && $html === '' && current_user_can(SalesRights::SELL)
             ? StagePage::bar(SalesService::stageCounts())
             : $html, 5, 2);
 
