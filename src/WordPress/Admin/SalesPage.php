@@ -76,7 +76,7 @@ final class SalesPage
         $back = self::url(['tab' => $tab]);
 
         ListPage::act(function () use ($action, $tab): string {
-            if (! current_user_can(\Taxmod\WordPress\Rights::SELL)) {
+            if (! current_user_can(\TaxmodSales\WordPress\SalesRights::SELL)) {
                 ListPage::fail(__('Keine Berechtigung.', 'taxmod-sales'));
             }
 
@@ -195,7 +195,7 @@ final class SalesPage
             return $html;
         }
 
-        if (! current_user_can(\Taxmod\WordPress\Rights::SELL)) {
+        if (! current_user_can(\TaxmodSales\WordPress\SalesRights::SELL)) {
             return esc_html__('Nicht erlaubt.', 'taxmod-sales');
         }
 
