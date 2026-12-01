@@ -23,9 +23,10 @@ final class SalesPage
 {
     public const ACTION = 'taxmod_sales';
     public const BULK_BOOK = 'taxmod_sales_bulk_book';
+    public const BULK_ASSIGN = 'taxmod_sales_bulk_assign';
 
     /** @var list<string> the admin-post actions this page answers */
-    public const ACTIONS = [self::ACTION, self::BULK_BOOK];
+    public const ACTIONS = [self::ACTION, self::BULK_BOOK, self::BULK_ASSIGN];
 
     private const NONCE = 'taxmod_sales';
     private const FORM = 'taxmod-sales-bulk';
@@ -92,6 +93,10 @@ final class SalesPage
                 return self::url(['tab' => $tab, 'msg' => 'booked', 'n' => $booked]);
             }
 
+            if ($action === self::BULK_ASSIGN) {
+                return self::url(['tab' => $tab, 'msg' => 'assigned', 'n' => $this->bulkAssign()]);
+            }
+
             $do = sanitize_key((string) ($_POST['do'] ?? ''));
 
             return match ($do) {
@@ -108,6 +113,25 @@ final class SalesPage
         }, $back);
     }
 
+    /** The bulk action «Material zuordnen»: one material for the items without one in the ticked sales. */
+    private function bulkAssign(): int
+    {
+        $ticked    = array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
+        $submitted = is_array($_POST['material'] ?? null) ? wp_unslash($_POST['material']) : [];
+
+        try {
+            return $this->service->assignToSales($ticked, $submitted);
+        } catch (SalesError $error) {
+            ListPage::fail(match ($error->reason) {
+                'nothing_chosen'    => __('Kein Material gewählt.', 'taxmod-sales'),
+                'nothing_to_assign' => __('Die gewählten Verkäufe haben keinen Artikel ohne Material.', 'taxmod-sales'),
+                /* translators: %s: the sale's number */
+                'several_articles'  => sprintf(__('Verkauf %s hat verschiedene Artikel ohne Material – bitte einzeln zuordnen.', 'taxmod-sales'), $error->detail),
+                default             => $error->getMessage(),
+            });
+        }
+    }
+
     private function done(callable $work, string $tab, string $message): string
     {
         $work();
@@ -122,7 +146,7 @@ final class SalesPage
         $bulk  = $this->service->canBook() ? [self::BULK_BOOK => __('Buchen', 'taxmod-sales')] : [];
         // The hidden field stands before the bar: list-head.js finds the bar only right above the table (one row).
         $html  = $this->message() . '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
-            . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, $count, '', true);
+            . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, $count, '', true, $tab === Sale::BOOKED ? [] : $this->bulkAssignDialog());
         $rows  = '';
         $names = self::stateNames();
 
@@ -221,6 +245,23 @@ final class SalesPage
             . ListPage::dialogAction('taxmod-sales-assign-dialog-' . $item->id, __('Material zuordnen', 'taxmod-sales'), __('Material zuordnen', 'taxmod-sales'),
                 $body, 'go', '1', __('Zuordnen', 'taxmod-sales'), $form)
             . '</form>';
+    }
+
+    /**
+     * The bulk choice «Material zuordnen …» (his word 2026-12-01 «mehrfach aktion material zuordnen gleichen positionen»): the
+     * same material choice as a single item's dialog, joining the bar's form, so the ticked sales travel with it (D-1403).
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function bulkAssignDialog(): array
+    {
+        $switch = self::FORM . '-assign';
+        $label  = __('Material zuordnen …', 'taxmod-sales');
+        $body   = $this->service->materialControl(0, self::FORM)
+            . '<p class="description">' . esc_html__('Alle Artikel ohne Material in den gewählten Verkäufen bekommen dieses Material.', 'taxmod-sales') . '</p>';
+
+        return [$switch => [$label, ListPage::dialogAction($switch, $label, __('Material zuordnen: gewählte Verkäufe', 'taxmod-sales'),
+            $body, 'action', self::BULK_ASSIGN, __('Zuordnen', 'taxmod-sales'), self::FORM)]];
     }
 
     private function bookButton(Sale $sale, string $tab): string

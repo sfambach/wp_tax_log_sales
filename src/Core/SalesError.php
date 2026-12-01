@@ -32,6 +32,21 @@ final class SalesError extends \RuntimeException
         return new self('no_material', $item, 'The sold item «' . $item . '» has no material yet.');
     }
 
+    public static function severalArticles(string $sale): self
+    {
+        return new self('several_articles', $sale, 'Sale ' . $sale . ' has several different articles without a material; assign them one by one.');
+    }
+
+    public static function nothingChosen(): self
+    {
+        return new self('nothing_chosen', '', 'No material was chosen.');
+    }
+
+    public static function nothingToAssign(): self
+    {
+        return new self('nothing_to_assign', '', 'None of the ticked sales has an item without a material.');
+    }
+
     public static function noStockModule(): self
     {
         return new self('no_stock', '', 'Taxmod Stock does not offer the bookings a sale needs.');

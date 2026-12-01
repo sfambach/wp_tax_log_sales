@@ -46,6 +46,41 @@ final class SalesTest extends TestCase
         self::assertSame([200], Sales::sameArticle($sales, $sales[0]->items[0]));
     }
 
+    public function testTheBulkAssignTakesTheItemsWithoutMaterialOfTheTickedSales(): void
+    {
+        $sales = self::sales();
+
+        self::assertSame([200], Sales::unassignedOf($sales, [100, 101]), 'items with a material stay out');
+        self::assertSame([], Sales::unassignedOf($sales, [101]));
+        self::assertSame([], Sales::unassignedOf($sales, []));
+    }
+
+    public function testTheBulkAssignRefusesASaleWithTwoArticlesWithoutMaterial(): void
+    {
+        $sales = Sales::of(static fn (string $role): int => self::S['fields'][$role], [
+            100 => [11 => ['02-1'], 15 => ['200', '201', '202']],
+        ], [
+            200 => [10 => ['8-Bit Isa Reiser Karte'], 16 => ['1']],
+            201 => [10 => ['8-Bit Isa Reiser Karte …'], 16 => ['1']],
+            202 => [10 => ['16-Bit Isa Reiser Karte'], 16 => ['1']],
+        ]);
+
+        $this->expectException(SalesError::class);
+        Sales::unassignedOf($sales, [100]);
+    }
+
+    public function testTheSameArticleTwiceInOneSaleTakesOneMaterial(): void
+    {
+        $sales = Sales::of(static fn (string $role): int => self::S['fields'][$role], [
+            100 => [11 => ['02-1'], 15 => ['200', '201']],
+        ], [
+            200 => [10 => ['8-Bit Isa Reiser Karte'], 16 => ['1']],
+            201 => [10 => ['8-Bit Isa Reiser Karte …'], 16 => ['1']],
+        ]);
+
+        self::assertSame([200, 201], Sales::unassignedOf($sales, [100]));
+    }
+
     public function testEachItemLeavesTheOldestLotThatHoldsItOrIsRecordedFirst(): void
     {
         $sale = self::sales()[0];

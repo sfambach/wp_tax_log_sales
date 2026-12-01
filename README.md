@@ -7,6 +7,8 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
   **Zuzuordnen** (an item has no material) → **Zu buchen** → **Gebucht**.
 - **Material zuordnen**: the modeller's own record choice for the item's material; items of the same article without a
   material can take it along in the same step.
+- **Material zuordnen …** as a bulk action: tick several sales, choose one material in the same choice, and every item
+  without a material in them gets it (one write). A ticked sale with two different articles without a material is refused.
 - **Buchen**: each item leaves the oldest lot of its material that still holds it. Where no lot does — sales from before the
   stock was kept — a lot is recorded first («Nacherfassung», on the day of the sale) and the item leaves that one (D-1260).
   The bookings go through Taxmod Stock (filters `taxmod_stock_lots_of`, `taxmod_stock_book_backfill`,
