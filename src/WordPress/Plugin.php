@@ -49,10 +49,12 @@ final class Plugin
                 }
             }
 
-            // D-1528: the stage field comes with a model change; until then the stages are only read.
-            foreach (Sales::STAGE_ROLES as $group => $keys) {
-                foreach ($keys as $key) {
-                    $roles[] = ['module' => self::ROLE_MODULE, 'group' => $group, 'key' => $key, 'required' => false];
+            // D-1528: the stage field comes with a model change; until then the stages are only read. D-1618: the packaging likewise.
+            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES] as $optional) {
+                foreach ($optional as $group => $keys) {
+                    foreach ($keys as $key) {
+                        $roles[] = ['module' => self::ROLE_MODULE, 'group' => $group, 'key' => $key, 'required' => false];
+                    }
                 }
             }
 

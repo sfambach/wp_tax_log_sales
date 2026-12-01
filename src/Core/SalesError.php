@@ -66,4 +66,19 @@ final class SalesError extends \RuntimeException
     {
         return new self('no_outbound_place', '', 'There is no place with the function «Warenausgang» yet (D-1528).');
     }
+
+    public static function noPackingModel(): self
+    {
+        return new self('no_packing_model', '', 'The model has no packaging at the sale yet (D-1618).');
+    }
+
+    public static function noPackingMaterial(): self
+    {
+        return new self('no_packing_material', '', 'No packaging material chosen.');
+    }
+
+    public static function notPackable(string $sale): self
+    {
+        return new self('not_packable', $sale, 'Sale ' . $sale . ' is not at «Packen» or is booked already.');
+    }
 }

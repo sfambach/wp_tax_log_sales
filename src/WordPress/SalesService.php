@@ -6,6 +6,7 @@ use Taxmod\Core\Role\RoleMap;
 use Taxmod\WordPress\ModelDoor;
 
 use TaxmodSales\Core\BookingPlan;
+use TaxmodSales\Core\PackingLine;
 use TaxmodSales\Core\Provision;
 use TaxmodSales\Core\Sale;
 use TaxmodSales\Core\Sales;
@@ -114,10 +115,162 @@ final class SalesService
         }
 
         $this->sales = Sales::of($s->field(...), $this->model->records($s->node('sale')), $this->model->records($s->node('sold_item')),
-            $this->canStage() ? $s->field('sale_stage') : null, $values, $ebay);
+            $this->canStage() ? $s->field('sale_stage') : null, $values, $ebay, $this->packingOfSales());
         set_transient(self::STAGE_COUNTS, Stage::counts($this->sales), DAY_IN_SECONDS);
 
         return $this->sales;
+    }
+
+    /** D-1618: whether the model has a sale's packaging (list, line node, material and quantity). */
+    public function canPack(): bool
+    {
+        $s = $this->roles();
+
+        foreach (Sales::PACKING_ROLES as $group => $keys) {
+            foreach ($keys as $key) {
+                if ($s->find($group, $key) === null) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * D-1618: every sale's packaging — one read of the lines and one of their quantities (CD-7).
+     *
+     * @return array<int, list<PackingLine>> sale id → lines
+     */
+    private function packingOfSales(): array
+    {
+        if (! $this->canPack()) {
+            return [];
+        }
+
+        $s     = $this->roles();
+        $lines = $this->model->records($s->node('packing_line'));
+        $count = $s->field('packing_count');
+        $part  = $s->field('packing_part');
+        $of    = [];
+
+        foreach ($this->model->records($s->node('sale')) as $sale => $values) {
+            foreach ($values[$s->field('sale_packing')] ?? [] as $line) {
+                if (isset($lines[(int) $line])) {
+                    $of[(int) $sale][] = (int) $line;
+                }
+            }
+        }
+
+        $amounts = $this->model->amountsOf(array_merge(...array_values($of ?: [[]])), [$count]);
+        $out     = [];
+
+        foreach ($of as $sale => $ids) {
+            foreach ($ids as $line) {
+                // A line without a quantity counts one, as a sold item does.
+                $out[$sale][] = new PackingLine($line, (int) ($lines[$line][$part][0] ?? 0), (float) ($amounts[$line][$count] ?? 1.0));
+            }
+        }
+
+        return $out;
+    }
+
+    /** D-1618: the modeller's controls for a new packaging line — material (from «Verpackung») and quantity. */
+    public function packingControls(string $formId): string
+    {
+        $s        = $this->roles();
+        $controls = $this->model->controls($s->node('packing_line'), [$s->field('packing_part'), $s->field('packing_count')], 'packing', $formId, 0);
+
+        return implode(' ', array_map('strval', $controls));
+    }
+
+    /**
+     * D-1618: adds a packaging line to a sale, one act with one undo (D-1611). Refused while the sale is not at «Packen».
+     *
+     * @param array<int|string, mixed> $submitted `$_POST['packing']`
+     */
+    public function addPacking(int $saleId, array $submitted): void
+    {
+        $s     = $this->roles();
+        $sale  = $this->packable($saleId);
+        $typed = $this->model->typed($s->node('packing_line'), $submitted);
+
+        if ((int) ($typed[$s->field('packing_part')] ?? 0) <= 0) {
+            throw SalesError::noPackingMaterial();
+        }
+
+        $this->writePacking($sale, [$typed]);
+    }
+
+    /**
+     * D-1618: takes over the packaging proposed for a sale (the last used for its material) — lines and quantities in one act,
+     * one undo (D-1611).
+     *
+     * @param list<PackingLine> $lines from {@see \TaxmodSales\Core\Packing::suggest()}
+     */
+    public function takeSuggestion(int $saleId, array $lines): void
+    {
+        $s    = $this->roles();
+        $sale = $this->packable($saleId);
+        $rows = array_map(static fn (PackingLine $line): array => [$s->field('packing_part') => (string) $line->material], $lines);
+
+        ModelDoor::inAct(function () use ($sale, $rows, $lines, $s): void {
+            $created = $this->writePacking($sale, $rows);
+
+            foreach ($created as $i => $line) {
+                $this->model->putAmount($line, $s->field('packing_count'), $lines[$i]->count);
+            }
+        });
+    }
+
+    /** D-1618: removes one packaging line of a sale; the line itself stays in the model's history (undo). */
+    public function dropPacking(int $saleId, int $line): void
+    {
+        $s    = $this->roles();
+        $sale = $this->packable($saleId);
+        $kept = array_values(array_filter(array_map(static fn (PackingLine $l): int => $l->id, $sale->packing), static fn (int $id): bool => $id !== $line));
+
+        $this->model->write([['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $s->field('sale_packing') => array_map('strval', $kept)]]]);
+        $this->sales = null;
+    }
+
+    private function packable(int $saleId): Sale
+    {
+        if (! $this->canPack()) {
+            throw SalesError::noPackingModel();
+        }
+
+        $sale = $this->sale($saleId);
+
+        if ($sale->stage !== Stage::PACK || $sale->state() === Sale::BOOKED) {
+            throw SalesError::notPackable($sale->number);
+        }
+
+        return $sale;
+    }
+
+    /**
+     * @param list<array<int, mixed>> $rows relation → value, one per new line
+     * @return list<int> the new lines, in the order of `$rows`
+     */
+    private function writePacking(Sale $sale, array $rows): array
+    {
+        $s       = $this->roles();
+        $changes = [];
+        $refs    = array_map(static fn (PackingLine $line): string => (string) $line->id, $sale->packing);
+
+        foreach ($rows as $i => $row) {
+            $ref       = 'pack' . $i;
+            $changes[] = ['op' => 'create_record', 'ref' => $ref, 'node' => (string) $s->node('packing_line')];
+            $changes[] = ['op' => 'set_values', 'record' => '@' . $ref, 'values' => $row];
+            $refs[]    = '@' . $ref;
+        }
+
+        $changes[] = ['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $s->field('sale_packing') => $refs]];
+        $answer      = $this->model->write($changes);
+        $this->sales = null;
+
+        return array_map(static fn (int $i): int => (int) ($answer['refs']['pack' . $i] ?? 0), array_keys($rows));
     }
 
     /** Whether the model has the field «Stufe» and every stage constant (D-1528); without them the stages are read, not set. */
@@ -340,7 +493,8 @@ final class SalesService
         }
 
         $sale      = $this->sale($saleId);
-        $materials = array_values(array_unique(array_filter(array_map(static fn ($item): ?int => $item->material, $sale->items))));
+        $materials = array_values(array_unique(array_filter([...array_map(static fn ($item): ?int => $item->material, $sale->items),
+            ...array_map(static fn (PackingLine $line): int => $line->material, $sale->packing)])));
         $plan      = BookingPlan::of($sale, self::lotList($this->stock(self::LOTS_OF, ['materials' => $materials])));
         $relation  = $this->roles()->field('item_lot');
 
@@ -360,7 +514,9 @@ final class SalesService
                 'date'  => $sale->day(),
                 'title' => sprintf(__('Verkauf %s', 'taxmod-sales'), $sale->number),
             ]);
-            $this->model->write(array_map(static fn (array $line): array => ['op' => 'set_values', 'record' => (string) $line['item'], 'values' => [(string) $relation => (string) $line['lot']]], $plan));
+            // D-1618: a packaging line (item 0) leaves with the issue; only the sold items remember their lot.
+            $this->model->write(array_values(array_map(static fn (array $line): array => ['op' => 'set_values', 'record' => (string) $line['item'], 'values' => [(string) $relation => (string) $line['lot']]],
+                array_filter($plan, static fn (array $line): bool => $line['item'] > 0))));
 
             return $issue;
         });
