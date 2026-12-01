@@ -95,6 +95,38 @@ final class Sales
     }
 
     /**
+     * The items without a material in the ticked sales — what the bulk action «Material zuordnen» gives one material (his
+     * word 2026-12-01 «mehrfach aktion material zuordnen gleichen positionen»). A sale with two different articles without a
+     * material is refused: one material for both would be a guess.
+     *
+     * @param list<Sale> $sales
+     * @param list<int>  $ticked sale ids
+     * @return list<int> item ids
+     */
+    public static function unassignedOf(array $sales, array $ticked): array
+    {
+        $out = [];
+
+        foreach ($sales as $sale) {
+            if (! in_array($sale->id, $ticked, true)) {
+                continue;
+            }
+
+            $open = array_values(array_filter($sale->items, static fn (SoldItem $item): bool => $item->material === null));
+
+            if (count(array_unique(array_map(static fn (SoldItem $item): string => $item->article(), $open))) > 1) {
+                throw SalesError::severalArticles($sale->number);
+            }
+
+            foreach ($open as $item) {
+                $out[] = $item->id;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * The sales whose stage stands only on the eBay page — what the one-time carry-over writes into their field (D-1528, Prüftor
      * condition 1: `taxmod_ebay_stages` is read only until then).
      *

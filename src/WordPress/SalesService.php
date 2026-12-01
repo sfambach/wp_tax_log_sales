@@ -261,6 +261,36 @@ final class SalesService
         return count($items);
     }
 
+    /**
+     * Sets one material on every item without one in the ticked sales ({@see Sales::unassignedOf()}) — one write, one step to
+     * take back (V1).
+     *
+     * @param list<int>                $ticked    sale ids
+     * @param array<int|string, mixed> $submitted `$_POST['material']`
+     * @return int how many items got the material
+     */
+    public function assignToSales(array $ticked, array $submitted): int
+    {
+        $s        = $this->roles();
+        $relation = $s->field('item_material');
+        $material = $this->model->typed($s->node('sold_item'), $submitted)[$relation] ?? '';
+
+        if ($material === '') {
+            throw SalesError::nothingChosen();
+        }
+
+        $items = Sales::unassignedOf($this->sales(), $ticked);
+
+        if ($items === []) {
+            throw SalesError::nothingToAssign();
+        }
+
+        $this->model->write(array_map(static fn (int $id): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $relation => $material]], $items));
+        $this->sales = null;
+
+        return count($items);
+    }
+
     /** Takes an item's material back (V1); a booked item keeps it until its booking is taken back. */
     public function unassign(int $item): void
     {
