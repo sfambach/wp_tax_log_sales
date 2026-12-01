@@ -69,6 +69,7 @@ final class SalesService
      */
     public static function handOverStructure(): void
     {
+        self::adoptBundledRoles();
         $stored = get_option(self::STRUCTURE);
 
         if (! is_array($stored)) {
@@ -84,6 +85,27 @@ final class SalesService
         }
 
         delete_option(self::STRUCTURE);
+    }
+
+    /** The roles of fambach.net this release brings (D-1618: the packaging), taken over once per release; nothing set is overwritten. */
+    public const ROLES_ADOPTED = 'taxmod_sales_roles_adopted';
+
+    private static function adoptBundledRoles(): void
+    {
+        $file = dirname(__DIR__, 2) . '/roles-live.json';
+
+        if (get_option(self::ROLES_ADOPTED) === Plugin::VERSION || ! is_readable($file)) {
+            return;
+        }
+
+        $roles     = json_decode((string) file_get_contents($file), true);
+        $conflicts = is_array($roles) ? ModelDoor::adoptRoles($roles) : [];
+
+        if ($conflicts !== []) {
+            error_log('Taxmod Sales: bundled roles set differently in the modeller: ' . wp_json_encode($conflicts));
+        }
+
+        update_option(self::ROLES_ADOPTED, Plugin::VERSION, false);
     }
 
     /** @return list<Sale> newest first; one read of each node per request */

@@ -7,6 +7,7 @@ use TaxmodSales\Core\BookingPlan;
 use TaxmodSales\Core\Packing;
 use TaxmodSales\Core\PackingLine;
 use TaxmodSales\Core\Sale;
+use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\SoldItem;
 use TaxmodSales\Core\Stage;
 
@@ -44,6 +45,15 @@ final class PackingTest extends TestCase
 
         self::assertSame(self::ENVELOPE, Packing::suggest($sales, $sales[0])[0]->material);
         self::assertSame([], Packing::suggest($sales, self::sale(4, 999, [])));
+    }
+
+    public function testTheBundledRolesAreTheDeclaredPackingRoles(): void
+    {
+        $bundled = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/roles-live.json'), true);
+
+        foreach (Sales::PACKING_ROLES as $group => $keys) {
+            self::assertSame($keys, array_keys($bundled[$group]), $group);
+        }
     }
 
     /** @param list<PackingLine> $packing */
