@@ -249,7 +249,7 @@ final class StagePage
                 esc_html($sale->buyer),
                 $items,
                 ...($packing ? [$this->packingCell($sale, $all, $packLabels)] : []),
-            ], $canStage ? $this->stepButtons($sale, $previous, $next) : '', ListPage::lazyDetails(SalesPage::DETAILS, ['sale' => (string) $sale->id, 'tab' => 'all']));
+            ], $canStage ? $this->stepButtons($sale, $previous, $next) : '', ListPage::lazyDetails(SalesPage::DETAILS, ['sale' => (string) $sale->id, 'tab' => 'all', 'stage' => $this->stage]));
         }
 
         if ($rows === '') {
@@ -423,7 +423,8 @@ final class StagePage
             $html .= '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('%1$d Verkauf nach «%2$s».', '%1$d Verkäufe nach «%2$s».', $n, 'taxmod-sales'), $n, self::names()[$to])) . '</p></div>';
         }
 
-        return $html;
+        // An act in a sale's details (assign, unassign) comes back here with the sales page's own notice.
+        return $html . SalesPage::message();
     }
 
     private static function stageOf(string $raw): ?string

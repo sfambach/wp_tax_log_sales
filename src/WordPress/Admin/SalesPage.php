@@ -10,6 +10,7 @@ use TaxmodSales\Core\Sale;
 use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\SalesError;
 use TaxmodSales\Core\SoldItem;
+use TaxmodSales\Core\Stage;
 use TaxmodSales\WordPress\Plugin;
 use TaxmodSales\WordPress\SalesService;
 
@@ -73,7 +74,7 @@ final class SalesPage
     public function handle(string $action): void
     {
         $tab  = sanitize_key((string) ($_POST['tab'] ?? ''));
-        $back = self::url(['tab' => $tab]);
+        $back = self::back(['tab' => $tab]);
 
         ListPage::act(function () use ($action, $tab): string {
             if (! current_user_can(\TaxmodSales\WordPress\SalesRights::SELL)) {
@@ -90,22 +91,22 @@ final class SalesPage
                     $booked++;
                 }
 
-                return self::url(['tab' => $tab, 'msg' => 'booked', 'n' => $booked]);
+                return self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $booked]);
             }
 
             if ($action === self::BULK_ASSIGN) {
-                return self::url(['tab' => $tab, 'msg' => 'assigned', 'n' => $this->bulkAssign()]);
+                return self::back(['tab' => $tab, 'msg' => 'assigned', 'n' => $this->bulkAssign()]);
             }
 
             $do = sanitize_key((string) ($_POST['do'] ?? ''));
 
             return match ($do) {
-                'assign' => self::url(['tab' => $tab, 'msg' => 'assigned', 'n' => $this->service->assign(
+                'assign' => self::back(['tab' => $tab, 'msg' => 'assigned', 'n' => $this->service->assign(
                     absint($_POST['item'] ?? 0),
                     is_array($_POST['material'] ?? null) ? wp_unslash($_POST['material']) : [],
                     ! empty($_POST['same_article'])
                 )]),
-                'book'     => self::url(['tab' => $tab, 'msg' => 'booked', 'n' => $this->service->book(absint($_POST['sale'] ?? 0)) > 0 ? 1 : 0]),
+                'book'     => self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $this->service->book(absint($_POST['sale'] ?? 0)) > 0 ? 1 : 0]),
                 'unassign' => $this->done(fn () => $this->service->unassign(absint($_POST['item'] ?? 0)), $tab, 'unassigned'),
                 'cancel'   => $this->done(fn () => $this->service->cancel(absint($_POST['sale'] ?? 0), wp_get_current_user()->display_name), $tab, 'cancelled'),
                 default  => ListPage::fail(__('Unbekannte Aktion.', 'taxmod-sales')),
@@ -136,7 +137,26 @@ final class SalesPage
     {
         $work();
 
-        return self::url(['tab' => $tab, 'msg' => $message]);
+        return self::back(['tab' => $tab, 'msg' => $message]);
+    }
+
+    /**
+     * Where an act goes back to: the stage page a sale's details were opened on (his report 2026-12-01: a change under
+     * «Unterwegs» landed in «Verkäufe»), else this page's tab.
+     *
+     * @param array<string, string|int> $args
+     */
+    private static function back(array $args): string
+    {
+        $stage = sanitize_key((string) ($_POST['stage'] ?? ''));
+
+        if (! in_array($stage, Stage::ALL, true)) {
+            return self::url($args);
+        }
+
+        unset($args['tab']);
+
+        return add_query_arg(array_filter($args, static fn ($v): bool => $v !== '' && $v !== 0), StagePage::url($stage));
     }
 
     /** @param list<Sale> $shown */
@@ -145,7 +165,7 @@ final class SalesPage
         $count = sprintf(_n('%d Verkauf', '%d Verkäufe', count($shown), 'taxmod-sales'), count($shown));
         $bulk  = $this->service->canBook() ? [self::BULK_BOOK => __('Buchen', 'taxmod-sales')] : [];
         // The hidden field stands before the bar: list-head.js finds the bar only right above the table (one row).
-        $html  = $this->message() . '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
+        $html  = self::message() . '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
             . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, $count, '', true, $tab === Sale::BOOKED ? [] : $this->bulkAssignDialog());
         $rows  = '';
         $names = self::stateNames();
@@ -199,17 +219,18 @@ final class SalesPage
             return esc_html__('Nicht erlaubt.', 'taxmod-sales');
         }
 
-        $tab = sanitize_key($args['tab'] ?? '');
+        $tab   = sanitize_key($args['tab'] ?? '');
+        $stage = sanitize_key($args['stage'] ?? '');
 
         try {
-            return $this->details($this->service->sale(absint($args['sale'] ?? 0)), $tab === '' ? self::ALL : $tab);
+            return $this->details($this->service->sale(absint($args['sale'] ?? 0)), $tab === '' ? self::ALL : $tab, in_array($stage, Stage::ALL, true) ? $stage : '');
         } catch (SalesError $error) {
             return '<p>' . esc_html($error->getMessage()) . '</p>';
         }
     }
 
     /** The items of a sale, each without a material with its dialog «Material zuordnen». */
-    private function details(Sale $sale, string $tab): string
+    private function details(Sale $sale, string $tab, string $stage = ''): string
     {
         $html = '<ul>';
 
@@ -222,16 +243,16 @@ final class SalesPage
             $html .= '<li>' . esc_html(self::quantity($item->count) . ' × ' . $item->label . ' — ' . $state)
                 . match (true) {
                     $item->isBooked()        => '',
-                    $item->material !== null => ' ' . $this->postButton(['do' => 'unassign', 'item' => $item->id, 'tab' => $tab], __('Zuordnung lösen', 'taxmod-sales'),
+                    $item->material !== null => ' ' . $this->postButton(['do' => 'unassign', 'item' => $item->id, 'tab' => $tab] + ($stage === '' ? [] : ['stage' => $stage]), __('Zuordnung lösen', 'taxmod-sales'),
                         __('Material dieses Artikels wieder entfernen?', 'taxmod-sales'), 'editor-unlink'),
-                    default                  => ' ' . $this->assignAction($item, $tab),
+                    default                  => ' ' . $this->assignAction($item, $tab, $stage),
                 } . '</li>';
         }
 
         return $html . '</ul>';
     }
 
-    private function assignAction(SoldItem $item, string $tab): string
+    private function assignAction(SoldItem $item, string $tab, string $stage = ''): string
     {
         $form = 'taxmod-sales-assign-' . $item->id;
         $body = $this->service->materialControl($item->id, $form)
@@ -242,6 +263,7 @@ final class SalesPage
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="do" value="assign">'
             . '<input type="hidden" name="item" value="' . esc_attr((string) $item->id) . '"><input type="hidden" name="tab" value="' . esc_attr($tab) . '">'
+            . ($stage === '' ? '' : '<input type="hidden" name="stage" value="' . esc_attr($stage) . '">')
             . ListPage::dialogAction('taxmod-sales-assign-dialog-' . $item->id, __('Material zuordnen', 'taxmod-sales'), __('Material zuordnen', 'taxmod-sales'),
                 $body, 'go', '1', __('Zuordnen', 'taxmod-sales'), $form)
             . '</form>';
@@ -305,7 +327,7 @@ final class SalesPage
             . esc_html__('Buchen braucht Taxmod Stock mit den Verkaufsbuchungen; bis dahin lässt sich nur das Material zuordnen.', 'taxmod-sales') . '</p></div>';
     }
 
-    private function message(): string
+    public static function message(): string
     {
         $n = absint($_GET['n'] ?? 0);
 
