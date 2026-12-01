@@ -13,7 +13,7 @@ use TaxmodSales\WordPress\Admin\StagePage;
  */
 final class Plugin
 {
-    public const VERSION = '0.0.18';
+    public const VERSION = '0.0.19';
 
     /** The page's address, owned here so the boot names it without compiling the page (D-1187). */
     public const PAGE = 'taxmod-verkauf';
@@ -49,10 +49,12 @@ final class Plugin
                 }
             }
 
-            // D-1528: the stage field comes with a model change; until then the stages are only read.
-            foreach (Sales::STAGE_ROLES as $group => $keys) {
-                foreach ($keys as $key) {
-                    $roles[] = ['module' => self::ROLE_MODULE, 'group' => $group, 'key' => $key, 'required' => false];
+            // D-1528: the stage field comes with a model change; until then the stages are only read. D-1618: the packaging likewise.
+            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES] as $optional) {
+                foreach ($optional as $group => $keys) {
+                    foreach ($keys as $key) {
+                        $roles[] = ['module' => self::ROLE_MODULE, 'group' => $group, 'key' => $key, 'required' => false];
+                    }
                 }
             }
 

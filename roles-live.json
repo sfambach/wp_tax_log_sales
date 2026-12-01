@@ -1,0 +1,10 @@
+{
+  "nodes": {
+    "packing_line": 149000111203
+  },
+  "fields": {
+    "sale_packing": 149000110651,
+    "packing_part": 149000110645,
+    "packing_count": 149000110646
+  }
+}

@@ -55,6 +55,24 @@ final class ModelGateway
     }
 
     /**
+     * D-1618: the numbers of unit-value fields in their base unit (a quantity in pieces), as the modeller reads them.
+     *
+     * @param list<int> $records
+     * @param list<int> $fields
+     * @return array<int, array<int, float>> record → field → number
+     */
+    public function amountsOf(array $records, array $fields): array
+    {
+        return $records === [] ? [] : $this->ask(fn (): array => $this->door->amountsOf($records, $fields));
+    }
+
+    /** D-1618: a number in its base unit into a unit-value field (pieces), as the modeller writes it. */
+    public function putAmount(int $record, int $field, float $base): void
+    {
+        $this->ask(fn (): array => [$this->door->putAmount($record, $field, $base)]);
+    }
+
+    /**
      * @param list<array<string, mixed>> $changes
      * @return array<string, mixed> the modeller's answer
      */

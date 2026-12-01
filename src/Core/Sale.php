@@ -18,6 +18,7 @@ final class Sale
      * @param list<SoldItem> $items
      * @param string $stage       one of {@see Stage::ALL} (D-1528)
      * @param bool   $stageStored false: the sale's field is empty and the stage was read from the eBay page or is «Verkauft»
+     * @param list<PackingLine> $packing D-1618: what it is packed in
      */
     public function __construct(
         public readonly int $id,
@@ -28,6 +29,7 @@ final class Sale
         public readonly array $items,
         public readonly string $stage = Stage::SOLD,
         public readonly bool $stageStored = false,
+        public readonly array $packing = [],
     ) {
     }
 

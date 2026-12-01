@@ -4,6 +4,8 @@ namespace TaxmodSales\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\RecordPick;
+use TaxmodSales\Core\Packing;
+use TaxmodSales\Core\PackingLine;
 use TaxmodSales\Core\Sale;
 use TaxmodSales\Core\SalesError;
 use TaxmodSales\Core\SoldItem;
@@ -23,9 +25,11 @@ final class StagePage
     public const BULK_NEXT = 'taxmod_sales_stage_next';
     public const BULK_BACK = 'taxmod_sales_stage_back';
     public const CARRY_OVER = 'taxmod_sales_stage_carry';
+    /** D-1618: add, take over or remove the packaging of a sale at «Packen». */
+    public const PACKING = 'taxmod_sales_stage_packing';
 
     /** @var list<string> the admin-post actions this page answers */
-    public const ACTIONS = [self::ACTION, self::BULK_NEXT, self::BULK_BACK, self::CARRY_OVER];
+    public const ACTIONS = [self::ACTION, self::BULK_NEXT, self::BULK_BACK, self::CARRY_OVER, self::PACKING];
 
     private const NONCE = 'taxmod_sales_stage';
     private const FORM = 'taxmod-sales-stage-bulk';
@@ -111,6 +115,12 @@ final class StagePage
                 return add_query_arg(['msg' => 'carried', 'n' => $carried], self::url($stage ?? Stage::SOLD));
             }
 
+            if ($action === self::PACKING) {
+                $this->packing();
+
+                return add_query_arg(['msg' => 'packed'], self::url(Stage::PACK));
+            }
+
             if ($stage === null) {
                 ListPage::fail(__('Unbekannte Stufe.', 'taxmod-sales'));
             }
@@ -138,6 +148,61 @@ final class StagePage
 
             return add_query_arg(['msg' => 'moved', 'n' => $moved, 'to' => $to], self::url($stage));
         }, $back);
+    }
+
+    /**
+     * D-1618: the dialog's buttons say what and for which sale («add:<sale>», «take:<sale>», «drop:<sale>:<line>»); each is one
+     * act with one undo (D-1611). The goods issue takes the packaging along; its Storno gives it back.
+     */
+    private function packing(): void
+    {
+        $parts = explode(':', sanitize_text_field(wp_unslash((string) ($_POST['packing_do'] ?? ''))));
+        $sale  = absint($parts[1] ?? 0);
+
+        try {
+            match ($parts[0]) {
+                'add'   => $this->service->addPacking($sale, is_array($_POST['packing'] ?? null) ? wp_unslash($_POST['packing']) : []),
+                'take'  => $this->service->takeSuggestion($sale, Packing::suggest($this->service->sales(), $this->service->sale($sale))),
+                'drop'  => $this->service->dropPacking($sale, absint($parts[2] ?? 0)),
+                default => ListPage::fail(__('Unbekannte Aktion.', 'taxmod-sales')),
+            };
+        } catch (SalesError $error) {
+            ListPage::fail(match ($error->reason) {
+                'no_packing_material' => __('Kein Verpackungsmaterial gewählt.', 'taxmod-sales'),
+                /* translators: %s: the sale's number */
+                'not_packable'        => sprintf(__('Verkauf %s steht nicht in «Packen» oder ist schon abgebucht.', 'taxmod-sales'), $error->detail),
+                'no_packing_model'    => __('Die Verpackung am Verkauf ist noch nicht im Modell.', 'taxmod-sales'),
+                default               => $error->getMessage(),
+            });
+        }
+    }
+
+    /**
+     * D-1618: what a sale is packed in, and the dialog to change it — the lines, the last packaging used for its material as a
+     * proposal, and a new line chosen with the modeller's controls (only the branch «Verpackung»).
+     *
+     * @param list<Sale>          $sales  all sales, for the proposal
+     * @param array<int, string>  $labels material → label
+     */
+    private function packingCell(Sale $sale, array $sales, array $labels): string
+    {
+        $form  = 'taxmod-sales-pack-' . $sale->id;
+        $line  = static fn (PackingLine $l): string => esc_html(ListPage::number($l->count, 2) . ' × ' . ($labels[$l->material] ?? '#' . $l->material));
+        $shown = implode('<br>', array_map($line, $sale->packing));
+        $rows  = implode('', array_map(fn (PackingLine $l): string => '<p>' . $line($l) . ' '
+            . ListPage::iconButton(ListPage::ICON_DELETE, __('Zeile entfernen', 'taxmod-sales'), '', 'packing_do', 'drop:' . $sale->id . ':' . $l->id, $form) . '</p>', $sale->packing));
+        $offer = $sale->packing === [] ? Packing::suggest($sales, $sale) : [];
+        $body  = '<form method="post" id="' . esc_attr($form) . '" hidden action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+            . '<input type="hidden" name="action" value="' . esc_attr(self::PACKING) . '"><input type="hidden" name="stage" value="' . esc_attr($this->stage) . '"></form>'
+            . ($rows === '' ? '<p class="description">' . esc_html__('Noch keine Verpackung.', 'taxmod-sales') . '</p>' : $rows)
+            . ($offer === [] ? '' : '<p>' . esc_html__('Zuletzt verwendet:', 'taxmod-sales') . ' ' . implode(', ', array_map($line, $offer)) . ' '
+                . '<button type="submit" class="button" name="packing_do" value="' . esc_attr('take:' . $sale->id) . '" form="' . esc_attr($form) . '">' . esc_html__('Übernehmen', 'taxmod-sales') . '</button></p>')
+            . '<p>' . $this->service->packingControls($form) . '</p>';
+
+        return ($shown === '' ? '' : $shown . '<br>') . ListPage::dialogAction('taxmod-sales-pack-dialog-' . $sale->id, __('Verpacken …', 'taxmod-sales'),
+            /* translators: %s: the sale's number */
+            sprintf(__('Verpackung für Verkauf %s', 'taxmod-sales'), $sale->number), $body, 'packing_do', 'add:' . $sale->id, __('Hinzufügen', 'taxmod-sales'), $form,
+            ListPage::ICON_STORE, false, '', __('Verpackung wählen; sie wird mit dem Verkauf abgebucht.', 'taxmod-sales'));
     }
 
     /** The outbound place a step names, or the only one there is; several and none chosen is refused. */
@@ -171,6 +236,8 @@ final class StagePage
             . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, '', '', true);
         $rows     = '';
         [$free, $labels] = $this->whereFree($shown);
+        $packing  = $this->stage === Stage::PACK && $this->service->canPack();
+        [$all, $packLabels] = $packing ? $this->packingLabels($shown) : [[], []];
 
         foreach ($shown as $sale) {
             $items = implode('<br>', array_map(fn (SoldItem $item): string => esc_html(ListPage::number($item->count, 2) . ' × ' . $item->label)
@@ -181,6 +248,7 @@ final class StagePage
                 esc_html($sale->platform . ' ' . $sale->number),
                 esc_html($sale->buyer),
                 $items,
+                ...($packing ? [$this->packingCell($sale, $all, $packLabels)] : []),
             ], $canStage ? $this->stepButtons($sale, $previous, $next) : '', ListPage::lazyDetails(SalesPage::DETAILS, ['sale' => (string) $sale->id, 'tab' => 'all']));
         }
 
@@ -193,7 +261,28 @@ final class StagePage
             [__('Verkauf', 'taxmod-sales'), '12em'],
             [__('Käufer', 'taxmod-sales'), '10em'],
             [__('Artikel', 'taxmod-sales')],
+            ...($packing ? [[__('Verpackung', 'taxmod-sales'), '16em']] : []),
         ], $rows);
+    }
+
+    /**
+     * D-1618: every sale (for the proposals) and the labels of the packaging shown and proposed, one read (CD-7).
+     *
+     * @param list<Sale> $shown
+     * @return array{0: list<Sale>, 1: array<int, string>}
+     */
+    private function packingLabels(array $shown): array
+    {
+        $all       = $this->service->sales();
+        $materials = [];
+
+        foreach ($shown as $sale) {
+            foreach ([...$sale->packing, ...($sale->packing === [] ? Packing::suggest($all, $sale) : [])] as $line) {
+                $materials[] = $line->material;
+            }
+        }
+
+        return [$all, $this->service->labelsOf(array_values(array_unique($materials)))];
     }
 
     /**
@@ -321,6 +410,10 @@ final class StagePage
         if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'carried') {
             /* translators: %d: number of sales */
             $html .= '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('Die Stufe von %d Verkauf wurde aus der eBay-Versandseite übernommen.', 'Die Stufe von %d Verkäufen wurde aus der eBay-Versandseite übernommen.', $n, 'taxmod-sales'), $n)) . '</p></div>';
+        }
+
+        if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'packed') {
+            $html .= '<div class="notice notice-success inline"><p>' . esc_html__('Verpackung gespeichert.', 'taxmod-sales') . '</p></div>';
         }
 
         $to = self::stageOf((string) ($_GET['to'] ?? ''));

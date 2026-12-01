@@ -22,6 +22,12 @@ final class Sales
         'values' => Stage::ALL,
     ];
 
+    /** D-1618: a sale's packaging, a list of lines with material and quantity — optional until the model change is in. */
+    public const PACKING_ROLES = [
+        'nodes'  => ['packing_line'],
+        'fields' => ['sale_packing', 'packing_part', 'packing_count'],
+    ];
+
     /** The platform the eBay module writes on its sales; only those read its old stages. */
     public const EBAY = 'ebay';
 
@@ -32,9 +38,10 @@ final class Sales
      * @param int|null                              $stageField the relation of «Stufe», null while the model lacks it
      * @param array<int, string>                    $stageValues constant id → stage key ({@see Stage::ALL})
      * @param array<string, string>                 $ebayStages eBay order id → the eBay page's stage, read until carried over
+     * @param array<int, list<PackingLine>>         $packing    D-1618: sale id → its packaging
      * @return list<Sale> newest first
      */
-    public static function of(\Closure $field, array $sales, array $items, ?int $stageField = null, array $stageValues = [], array $ebayStages = []): array
+    public static function of(\Closure $field, array $sales, array $items, ?int $stageField = null, array $stageValues = [], array $ebayStages = [], array $packing = []): array
     {
         $first = static fn (array $values, string $role): string => (string) ($values[$field($role)][0] ?? '');
         $id    = static function (array $values, string $role) use ($field): ?int {
@@ -65,7 +72,7 @@ final class Sales
             $legacy   = strtolower($platform) === self::EBAY && isset($ebayStages[$number]) ? Stage::fromEbay($ebayStages[$number]) : null;
 
             $out[] = new Sale((int) $saleId, $number, $platform, $first($values, 'sale_buyer'),
-                $first($values, 'sale_date'), $positions, $stored ?? $legacy ?? Stage::SOLD, $stored !== null);
+                $first($values, 'sale_date'), $positions, $stored ?? $legacy ?? Stage::SOLD, $stored !== null, $packing[(int) $saleId] ?? []);
         }
 
         usort($out, static fn (Sale $a, Sale $b): int => [$b->soldOn, $b->id] <=> [$a->soldOn, $a->id]);
