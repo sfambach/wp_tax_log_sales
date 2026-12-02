@@ -78,7 +78,7 @@ foreach (['book' => ['BOOK_BACKFILL', 'BOOK_SALE'], 'cancel' => ['CANCEL_SALE']]
     preg_match('/function ' . $method . '\(.*?\n    }\n/s', $source, $body);
     $body = $body[0] ?? '';
     $act  = strpos($body, 'ModelDoor::inAct(');
-    $ok   = $act !== false && str_contains(substr($body, $act), '$this->model->write(');
+    $ok   = $act !== false && str_contains(substr($body, $act), '$this->modelWrite(');
 
     foreach ($filters as $filter) {
         $at = strrpos($body, '$this->stock(self::' . $filter);
