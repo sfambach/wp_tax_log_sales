@@ -12,6 +12,7 @@ use TaxmodSales\Core\Sale;
 use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\SalesError;
 use TaxmodSales\Core\Stage;
+use Taxmod\Core\Exception\ModelDoorRefused;
 
 /**
  * What the sales page asks and does: the sales as the model holds them, a material for an item, and a sale's booking — always
@@ -46,9 +47,6 @@ final class SalesService
     /** @var list<Sale>|null */
     private ?array $sales = null;
 
-    public function __construct(private readonly ModelGateway $model = new ModelGateway())
-    {
-    }
 
     /** Where the sales live in the model: the modeller's one role table (D-1394). */
     public function roles(): RoleMap
@@ -136,7 +134,7 @@ final class SalesService
             }
         }
 
-        $this->sales = Sales::of($s->field(...), $this->model->records($s->node('sale')), $this->model->records($s->node('sold_item')),
+        $this->sales = Sales::of($s->field(...), $this->modelRecords($s->node('sale')), $this->modelRecords($s->node('sold_item')),
             $this->canStage() ? $s->field('sale_stage') : null, $values, $ebay, $this->packingOfSales());
         set_transient(self::STAGE_COUNTS, Stage::counts($this->sales), DAY_IN_SECONDS);
 
@@ -171,12 +169,12 @@ final class SalesService
         }
 
         $s     = $this->roles();
-        $lines = $this->model->records($s->node('packing_line'));
+        $lines = $this->modelRecords($s->node('packing_line'));
         $count = $s->field('packing_count');
         $part  = $s->field('packing_part');
         $of    = [];
 
-        foreach ($this->model->records($s->node('sale')) as $sale => $values) {
+        foreach ($this->modelRecords($s->node('sale')) as $sale => $values) {
             foreach ($values[$s->field('sale_packing')] ?? [] as $line) {
                 if (isset($lines[(int) $line])) {
                     $of[(int) $sale][] = (int) $line;
@@ -184,7 +182,7 @@ final class SalesService
             }
         }
 
-        $amounts = $this->model->amountsOf(array_merge(...array_values($of ?: [[]])), [$count]);
+        $amounts = $this->modelAmountsOf(array_merge(...array_values($of ?: [[]])), [$count]);
         $out     = [];
 
         foreach ($of as $sale => $ids) {
@@ -201,7 +199,7 @@ final class SalesService
     public function packingControls(string $formId): string
     {
         $s        = $this->roles();
-        $controls = $this->model->controls($s->node('packing_line'), [$s->field('packing_part'), $s->field('packing_count')], 'packing', $formId, 0);
+        $controls = $this->modelControls($s->node('packing_line'), [$s->field('packing_part'), $s->field('packing_count')], 'packing', $formId, 0);
 
         return implode(' ', array_map('strval', $controls));
     }
@@ -215,7 +213,7 @@ final class SalesService
     {
         $s     = $this->roles();
         $sale  = $this->packable($saleId);
-        $typed = $this->model->typed($s->node('packing_line'), $submitted);
+        $typed = $this->modelTyped($s->node('packing_line'), $submitted);
 
         if ((int) ($typed[$s->field('packing_part')] ?? 0) <= 0) {
             throw SalesError::noPackingMaterial();
@@ -240,7 +238,7 @@ final class SalesService
             $created = $this->writePacking($sale, $rows);
 
             foreach ($created as $i => $line) {
-                $this->model->putAmount($line, $s->field('packing_count'), $lines[$i]->count);
+                $this->modelPutAmount($line, $s->field('packing_count'), $lines[$i]->count);
             }
         });
     }
@@ -252,7 +250,7 @@ final class SalesService
         $sale = $this->packable($saleId);
         $kept = array_values(array_filter(array_map(static fn (PackingLine $l): int => $l->id, $sale->packing), static fn (int $id): bool => $id !== $line));
 
-        $this->model->write([['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $s->field('sale_packing') => array_map('strval', $kept)]]]);
+        $this->modelWrite([['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $s->field('sale_packing') => array_map('strval', $kept)]]]);
         $this->sales = null;
     }
 
@@ -289,7 +287,7 @@ final class SalesService
         }
 
         $changes[] = ['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $s->field('sale_packing') => $refs]];
-        $answer      = $this->model->write($changes);
+        $answer      = $this->modelWrite($changes);
         $this->sales = null;
 
         return array_map(static fn (int $i): int => (int) ($answer['refs']['pack' . $i] ?? 0), array_keys($rows));
@@ -334,7 +332,7 @@ final class SalesService
         }
 
         $counts = Stage::counts($this->sales());
-        $this->model->write(array_map(static fn (Sale $sale): array => ['op' => 'set_values', 'record' => (string) $sale->id,
+        $this->modelWrite(array_map(static fn (Sale $sale): array => ['op' => 'set_values', 'record' => (string) $sale->id,
             'values' => [(string) $s->field('sale_stage') => (string) $s->value($to)]], $moved));
         // The door may answer this request's earlier read again, so the navigation's count is moved by hand, not re-read.
         $counts[$from] -= count($moved);
@@ -365,7 +363,7 @@ final class SalesService
         $carry = Sales::toCarryOver($this->sales());
 
         if ($carry !== []) {
-            $this->model->write(array_map(static fn (int $id, string $stage): array => ['op' => 'set_values', 'record' => (string) $id,
+            $this->modelWrite(array_map(static fn (int $id, string $stage): array => ['op' => 'set_values', 'record' => (string) $id,
                 'values' => [(string) $s->field('sale_stage') => (string) $s->value($stage)]], array_keys($carry), $carry));
         }
 
@@ -403,7 +401,7 @@ final class SalesService
     {
         $s = $this->roles();
 
-        return $this->model->controls($s->node('sold_item'), [$s->field('item_material')], 'material', $formId, $item)[$s->field('item_material')] ?? '';
+        return $this->modelControls($s->node('sold_item'), [$s->field('item_material')], 'material', $formId, $item)[$s->field('item_material')] ?? '';
     }
 
     /**
@@ -417,7 +415,7 @@ final class SalesService
     {
         $s        = $this->roles();
         $relation = $s->field('item_material');
-        $material = $this->model->typed($s->node('sold_item'), $submitted)[$relation] ?? '';
+        $material = $this->modelTyped($s->node('sold_item'), $submitted)[$relation] ?? '';
         $items    = [$item];
 
         if ($sameArticle) {
@@ -430,7 +428,7 @@ final class SalesService
             }
         }
 
-        $this->model->write(array_map(static fn (int $id): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $relation => $material]], $items));
+        $this->modelWrite(array_map(static fn (int $id): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $relation => $material]], $items));
         $this->sales = null;
 
         return count($items);
@@ -448,7 +446,7 @@ final class SalesService
     {
         $s        = $this->roles();
         $relation = $s->field('item_material');
-        $material = $this->model->typed($s->node('sold_item'), $submitted)[$relation] ?? '';
+        $material = $this->modelTyped($s->node('sold_item'), $submitted)[$relation] ?? '';
 
         if ($material === '') {
             throw SalesError::nothingChosen();
@@ -460,7 +458,7 @@ final class SalesService
             throw SalesError::nothingToAssign();
         }
 
-        $this->model->write(array_map(static fn (int $id): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $relation => $material]], $items));
+        $this->modelWrite(array_map(static fn (int $id): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $relation => $material]], $items));
         $this->sales = null;
 
         return count($items);
@@ -469,7 +467,7 @@ final class SalesService
     /** Takes an item's material back (V1); a booked item keeps it until its booking is taken back. */
     public function unassign(int $item): void
     {
-        $this->model->write([['op' => 'set_values', 'record' => (string) $item, 'values' => [(string) $this->roles()->field('item_material') => '']]]);
+        $this->modelWrite([['op' => 'set_values', 'record' => (string) $item, 'values' => [(string) $this->roles()->field('item_material') => '']]]);
         $this->sales = null;
     }
 
@@ -489,7 +487,7 @@ final class SalesService
         // S1: the Storno and the items' lots as one act — a failed write leaves no Storno behind.
         ModelDoor::inAct(function () use ($sale, $who, $relation): void {
             $this->stock(self::CANCEL_SALE, ['sale' => $sale->id, 'who' => $who]);
-            $this->model->write(array_values(array_map(static fn ($item): array => ['op' => 'set_values', 'record' => (string) $item->id, 'values' => [(string) $relation => '']],
+            $this->modelWrite(array_values(array_map(static fn ($item): array => ['op' => 'set_values', 'record' => (string) $item->id, 'values' => [(string) $relation => '']],
                 array_filter($sale->items, static fn ($item): bool => $item->isBooked()))));
         });
         $this->sales = null;
@@ -537,7 +535,7 @@ final class SalesService
                 'title' => sprintf(__('Verkauf %s', 'taxmod-sales'), $sale->number),
             ]);
             // D-1618: a packaging line (item 0) leaves with the issue; only the sold items remember their lot.
-            $this->model->write(array_values(array_map(static fn (array $line): array => ['op' => 'set_values', 'record' => (string) $line['item'], 'values' => [(string) $relation => (string) $line['lot']]],
+            $this->modelWrite(array_values(array_map(static fn (array $line): array => ['op' => 'set_values', 'record' => (string) $line['item'], 'values' => [(string) $relation => (string) $line['lot']]],
                 array_filter($plan, static fn (array $line): bool => $line['item'] > 0))));
 
             return $issue;
@@ -714,7 +712,7 @@ final class SalesService
      */
     public function labelsOf(array $records): array
     {
-        $values = $this->model->valuesOf($records);
+        $values = $this->modelValuesOf($records);
         $label  = $this->roles()->field('label');
         $out    = [];
 
@@ -742,5 +740,84 @@ final class SalesService
         }
 
         return $answer;
+    }
+
+    // ── The model through the one door of the request (D-1644, S1): no gateway and no door of the module's own. ──
+
+
+
+    /** @return array<int, array<int, list<string>>> record id → relation id → values */
+    private function modelRecords(int $node): array
+    {
+        return $this->modelAsk(fn (): array => ModelDoor::shared()->records($node));
+    }
+
+    /**
+     * The modeller's own control for these fields (D-1250) — the material is chosen with the modeller's record choice.
+     *
+     * @param list<int> $relations
+     * @return array<int, string> relation id → control markup, escaped
+     */
+    private function modelControls(int $node, array $relations, string $prefix, string $formId, int $record): array
+    {
+        return ModelDoor::shared()->controls($node, $relations, $prefix, $formId, $record);
+    }
+
+    /**
+     * @param array<int|string, mixed> $submitted `$_POST[$prefix]`
+     * @return array<int, string> relation id → raw value
+     */
+    private function modelTyped(int $node, array $submitted): array
+    {
+        return $this->modelAsk(fn (): array => ModelDoor::shared()->typed($node, $submitted));
+    }
+
+    /**
+     * @param list<int> $records
+     * @return array<int, array<int, list<string>>> record → relation → values
+     */
+    private function modelValuesOf(array $records): array
+    {
+        return $records === [] ? [] : $this->modelAsk(fn (): array => ModelDoor::shared()->valuesOf($records));
+    }
+
+    /**
+     * D-1618: the numbers of unit-value fields in their base unit (a quantity in pieces), as the modeller reads them.
+     *
+     * @param list<int> $records
+     * @param list<int> $fields
+     * @return array<int, array<int, float>> record → field → number
+     */
+    private function modelAmountsOf(array $records, array $fields): array
+    {
+        return $records === [] ? [] : $this->modelAsk(fn (): array => ModelDoor::shared()->amountsOf($records, $fields));
+    }
+
+    /** D-1618: a number in its base unit into a unit-value field (pieces), as the modeller writes it. */
+    private function modelPutAmount(int $record, int $field, float $base): void
+    {
+        $this->modelAsk(fn (): array => [ModelDoor::shared()->putAmount($record, $field, $base)]);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $changes
+     * @return array<string, mixed> the modeller's answer
+     */
+    private function modelWrite(array $changes): array
+    {
+        return $this->modelAsk(fn (): array => ModelDoor::shared()->write($changes));
+    }
+
+    /**
+     * @param callable(): array<mixed> $read
+     * @return array<mixed>
+     */
+    private function modelAsk(callable $read): array
+    {
+        try {
+            return $read();
+        } catch (ModelDoorRefused $refused) {
+            throw SalesError::fromModel($refused->getMessage());
+        }
     }
 }
