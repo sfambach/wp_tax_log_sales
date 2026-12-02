@@ -239,9 +239,13 @@ final class StagePage
         $packing  = $this->stage === Stage::PACK && $this->service->canPack();
         [$all, $packLabels] = $packing ? $this->packingLabels($shown) : [[], []];
 
+        // D-1653: what the boards of a material are delivered without, from their build orders — a hint for the packer and the listing.
+        $without  = $this->service->notSuppliedOf($shown);
+
         foreach ($shown as $sale) {
             $items = implode('<br>', array_map(fn (SoldItem $item): string => esc_html(ListPage::number($item->count, 2) . ' × ' . $item->label)
-                . ($free === null ? '' : $this->lies($item, $free, $labels)), $sale->items));
+                . ($free === null ? '' : $this->lies($item, $free, $labels))
+                . ($item->material === null || ! isset($without[$item->material]) ? '' : '<br><span class="description"><strong>' . esc_html(implode(' · ', $without[$item->material])) . '</strong></span>'), $sale->items));
 
             $rows .= ListPage::row(self::FORM, (string) $sale->id, [
                 ListPage::dateCell($sale->day()),
