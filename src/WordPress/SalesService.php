@@ -706,6 +706,42 @@ final class SalesService
         return count($sales);
     }
 
+    /** D-1653: the Fertigung's filter of what a material's boards are delivered without. */
+    public const NOT_SUPPLIED = 'taxmod_manufacturing_not_supplied';
+
+    /**
+     * D-1653 (Stefan 02.12. «Vermerk im Endprodukt … im eBay landen … als Information»): per material of these sales, what its
+     * boards are delivered without — read from their build orders, one ask for all (CD-7); empty without the Fertigung.
+     *
+     * @param list<Sale> $sales
+     * @return array<int, list<string>> material → «Auftrag …: Nicht im Lieferumfang: JP1 (Jumper)»
+     */
+    public function notSuppliedOf(array $sales): array
+    {
+        $things = [];
+
+        foreach ($sales as $sale) {
+            foreach ($sale->items as $item) {
+                if ($item->material !== null) {
+                    $things[] = $item->material;
+                }
+            }
+        }
+
+        if ($things === [] || ! has_filter(self::NOT_SUPPLIED)) {
+            return [];
+        }
+
+        $answer = apply_filters(self::NOT_SUPPLIED, null, ['materials' => array_values(array_unique($things))]);
+        $out    = [];
+
+        foreach (is_array($answer) ? $answer : [] as $material => $notes) {
+            $out[(int) $material] = array_values(array_map('strval', array_filter((array) $notes, 'is_string')));
+        }
+
+        return $out;
+    }
+
     /**
      * @param list<int> $records
      * @return array<int, string> record → label, in the order given
