@@ -196,7 +196,7 @@ final class StagePage
             . '<input type="hidden" name="action" value="' . esc_attr(self::PACKING) . '"><input type="hidden" name="stage" value="' . esc_attr($this->stage) . '"></form>'
             . ($rows === '' ? '<p class="description">' . esc_html__('Noch keine Verpackung.', 'taxmod-sales') . '</p>' : $rows)
             . ($offer === [] ? '' : '<p>' . esc_html__('Zuletzt verwendet:', 'taxmod-sales') . ' ' . implode(', ', array_map($line, $offer)) . ' '
-                . '<button type="submit" class="button" name="packing_do" value="' . esc_attr('take:' . $sale->id) . '" form="' . esc_attr($form) . '">' . esc_html__('Übernehmen', 'taxmod-sales') . '</button></p>')
+                . ListPage::button(__('Übernehmen', 'taxmod-sales'), '', false, 'packing_do', 'take:' . $sale->id, $form) . '</p>')
             . '<p>' . $this->service->packingControls($form) . '</p>';
 
         return ($shown === '' ? '' : $shown . '<br>') . ListPage::dialogAction('taxmod-sales-pack-dialog-' . $sale->id, __('Verpacken …', 'taxmod-sales'),
@@ -408,7 +408,7 @@ final class StagePage
                 . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::CARRY_OVER) . '">'
                 . '<input type="hidden" name="stage" value="' . esc_attr($this->stage) . '"><p>'
                 . esc_html__('Die Stufen der eBay-Versandseite stehen noch nicht am Verkauf; sie werden bis dahin von dort gelesen.', 'taxmod-sales') . '</p> '
-                . get_submit_button(__('Stufen aus eBay übernehmen', 'taxmod-sales'), 'secondary small', 'submit', false) . '</form></div>';
+                . ListPage::button(__('Stufen aus eBay übernehmen', 'taxmod-sales'), '', false, 'submit', __('Stufen aus eBay übernehmen', 'taxmod-sales')) . '</form></div>';
         }
 
         if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'carried') {

@@ -19,7 +19,7 @@ final class Plugin
     public const PAGE = 'taxmod-verkauf';
 
     /** D-1394: the one role table came with the modeller 0.2.118; dateCell and iconButton with 0.2.172 (D-1500); listHead with 0.2.180 (D-1526); the rights table with 0.2.237 (D-1585). */
-    private const MODELLER = '0.2.295';
+    private const MODELLER = '0.2.304'; // R12 (D-1661): every button through ListPage::button
 
     /** The module's name in the role table's declarations. */
     public const ROLE_MODULE = 'sales';
