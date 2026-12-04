@@ -25,6 +25,12 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
   sale as Bezug, the fullest place first) and moves the sale to «Packen» in one act; back from «Packen» takes the pick back
   (`taxmod_stock_cancel_pick`). An item booked before (D-1260) has left the stock and is not picked. No eBay message yet.
 
+- **Anleitungen (D-1690)**: the filter `taxmod_sales_instructions` answers, for sale numbers, each item's instruction addresses —
+  the published posts («Beiträge») of the revision its material was built from, else of the board, else of the project (an old
+  sale without a material: the project it names). A fixed number of reads; only published posts of this site. The eBay insert
+  prints a QR code for each. Roles (optional): `assembled_revision`, `bare_board_revision`, `board_revisions`, `project_boards`
+  (set by the manufacturing), `item_project`, `posts`, `post_address` (bundled in `roles-live.json`).
+
 Concept and decisions: [`docs/pakete/verkauf/konzept.md`](https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/verkauf/konzept.md),
 D-1260 in the modeller's decision log.
 

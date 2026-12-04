@@ -108,7 +108,8 @@ final class SalesPage
                 )]),
                 'book'     => self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $this->service->book(absint($_POST['sale'] ?? 0)) > 0 ? 1 : 0]),
                 'unassign' => $this->done(fn () => $this->service->unassign(absint($_POST['item'] ?? 0)), $tab, 'unassigned'),
-                'cancel'   => $this->done(fn () => $this->service->cancel(absint($_POST['sale'] ?? 0), wp_get_current_user()->display_name), $tab, 'cancelled'),
+                // D-1693: taking a booking back is a Storno and asks its own right, the one its button is drawn with.
+                'cancel'   => ! current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? ListPage::fail(__('Keine Berechtigung.', 'taxmod-sales')) : $this->done(fn () => $this->service->cancel(absint($_POST['sale'] ?? 0), wp_get_current_user()->display_name), $tab, 'cancelled'),
                 default  => ListPage::fail(__('Unbekannte Aktion.', 'taxmod-sales')),
             };
         }, $back);
@@ -297,7 +298,7 @@ final class SalesPage
             Sale::TO_BOOK => $this->postButton(['do' => 'book', 'sale' => $sale->id, 'tab' => $tab], __('Buchen', 'taxmod-sales'),
                 sprintf(__('Verkauf %s buchen? Fehlender Bestand wird zum Verkaufsdatum nacherfasst.', 'taxmod-sales'), $sale->number), ListPage::ICON_STORE),
             /* translators: %s: the sale's number */
-            Sale::BOOKED  => $this->postButton(['do' => 'cancel', 'sale' => $sale->id, 'tab' => $tab], __('Buchung zurücknehmen', 'taxmod-sales'),
+            Sale::BOOKED  => ! current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? '' : $this->postButton(['do' => 'cancel', 'sale' => $sale->id, 'tab' => $tab], __('Buchung zurücknehmen', 'taxmod-sales'),
                 sprintf(__('Buchung von Verkauf %s zurücknehmen? Der Warenausgang wird storniert, nacherfasster Bestand bleibt liegen (D-1262).', 'taxmod-sales'), $sale->number), ListPage::ICON_UNDO),
             default       => '',
         };

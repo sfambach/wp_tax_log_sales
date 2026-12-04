@@ -5,6 +5,9 @@
   "fields": {
     "sale_packing": 149000110651,
     "packing_part": 149000110645,
-    "packing_count": 149000110646
+    "packing_count": 149000110646,
+    "item_project": 149000110071,
+    "posts": 149000110401,
+    "post_address": 149000107928
   }
 }

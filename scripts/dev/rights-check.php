@@ -42,7 +42,10 @@ $user   = static fn (string $login, string $role): int => (int) wp_insert_user([
 $seller = $user('__sr2_sales', 'taxmod_sales');
 $stock  = $user('__sr2_stock', 'taxmod_stock');
 $pruefe(user_can($seller, SalesRights::SELL) && ! user_can($stock, SalesRights::SELL), 'the sales role sells, the stock role does not');
-$pruefe(isset(Rights::all()[SalesRights::SELL]) && (Rights::roles()['taxmod_sales']['rights'] ?? []) === [Rights::VIEW, Rights::WRITE_DATA, SalesRights::SELL, SalesRights::SHIP], 'D-1632: the right «Verkauf» and the role «Versand/Verkauf» come from this module');
+$pruefe(isset(Rights::all()[SalesRights::SELL]) && (Rights::roles()['taxmod_sales']['rights'] ?? []) === [Rights::VIEW, Rights::WRITE_DATA, SalesRights::SELL, SalesRights::SHIP, SalesRights::CANCEL], 'D-1632, D-1693: the right «Verkauf» and the role «Versand/Verkauf» come from this module, the role keeps cancelling');
+$pruefe(isset(Rights::all()[SalesRights::CANCEL]) && user_can($seller, SalesRights::CANCEL) && ! user_can($stock, SalesRights::CANCEL), 'D-1693: «Verkauf stornieren» is the module\'s right; the sales role holds it, the stock role does not');
+$code = (string) file_get_contents(__DIR__ . '/../../src/WordPress/Admin/SalesPage.php');
+$pruefe(substr_count($code, 'current_user_can(\\TaxmodSales\\WordPress\\SalesRights::CANCEL)') === 2, 'D-1693, D-1586: the button «Buchung zurücknehmen» and its handler read the same right');
 
 echo $bad === 0 ? "\nAll green.\n" : "\n$bad failed.\n";
 exit($bad === 0 ? 0 : 1);
