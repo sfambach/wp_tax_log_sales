@@ -80,6 +80,7 @@ final class Plugin
         });
         // D-1703: a sale's number is «V-<record>» on every screen and in the scan; the page has no view of one sale, so the scan
         // opens the list of all sales.
+        add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : []) + [self::SALE_KIND => ['module' => __('Verkauf', 'taxmod-sales'), 'printed' => false]]);
         add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::SALE_KIND => __('Verkauf', 'taxmod-sales')]);
         add_filter('taxmod_scan_links', static fn (mixed $links, mixed $kind, mixed $record): array => (is_array($links) ? $links : [])
             + ($kind === self::SALE_KIND && (int) $record > 0 ? [__('Verkäufe öffnen', 'taxmod-sales') => SalesPage::url(['tab' => 'all'])] : []), 10, 3);
