@@ -6,11 +6,13 @@ use Taxmod\Core\Role\RoleMap;
 use Taxmod\WordPress\ModelDoor;
 
 use TaxmodSales\Core\BookingPlan;
+use TaxmodSales\Core\Instructions;
 use TaxmodSales\Core\PackingLine;
 use TaxmodSales\Core\Provision;
 use TaxmodSales\Core\Sale;
 use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\SalesError;
+use TaxmodSales\Core\SoldItem;
 use TaxmodSales\Core\Stage;
 use Taxmod\Core\Exception\ModelDoorRefused;
 
@@ -139,6 +141,111 @@ final class SalesService
         set_transient(self::STAGE_COUNTS, Stage::counts($this->sales), DAY_IN_SECONDS);
 
         return $this->sales;
+    }
+
+    /** D-1690: whether the model names where a sold item's instructions live (revision, board, project, posts). */
+    public function canFindInstructions(): bool
+    {
+        $s = $this->roles();
+
+        foreach (Sales::INSTRUCTION_ROLES['fields'] as $key) {
+            if ($s->find('fields', $key) === null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * D-1690 (Idealbild P2): the instructions of these sales' items — published posts of this site only, so a draft never
+     * reaches a buyer. A fixed number of reads, whatever the number of sales (CD-7).
+     *
+     * @param list<string> $numbers sale numbers, e.g. eBay order ids
+     * @return array<string, list<array{item: string, addresses: list<string>}>> sale number → its items with instructions
+     */
+    public function instructionsOf(array $numbers): array
+    {
+        if ($numbers === [] || ! $this->canFindInstructions()) {
+            return [];
+        }
+
+        $s     = $this->roles();
+        $sales = array_values(array_filter($this->sales(), static fn (Sale $sale): bool => in_array($sale->number, $numbers, true)));
+        $items = $this->modelValuesOf(array_merge([], ...array_map(static fn (Sale $sale): array => array_map(static fn (SoldItem $item): int => $item->id, $sale->items), $sales)));
+        $material = [];
+        $project  = [];
+
+        foreach ($items as $item => $values) {
+            $material[$item] = (int) ($values[$s->field('item_material')][0] ?? 0);
+            $project[$item]  = (int) ($values[$s->field('item_project')][0] ?? 0);
+        }
+
+        $material  = array_filter($material);
+        $project   = array_filter($project);
+        $revision  = [];
+
+        foreach ($this->modelValuesOf(array_values(array_unique($material))) as $thing => $values) {
+            $of = (int) ($values[$s->field('assembled_revision')][0] ?? $values[$s->field('bare_board_revision')][0] ?? 0);
+
+            if ($of > 0) {
+                $revision[$thing] = $of;
+            }
+        }
+
+        $board  = $this->ownersOf(array_values(array_unique($revision)), $s->field('board_revisions'));
+        $owner  = $this->ownersOf(array_values(array_unique($board)), $s->field('project_boards'));
+        $levels = array_values(array_unique(array_merge(array_values($revision), array_values($board), array_values($owner), array_values($project))));
+        $media  = [];
+
+        foreach ($this->modelValuesOf($levels) as $level => $values) {
+            foreach ($values[$s->field('posts')] ?? [] as $medium) {
+                $media[$level][] = (int) $medium;
+            }
+        }
+
+        $address = [];
+
+        foreach ($this->modelValuesOf(array_values(array_unique(array_merge([], ...array_values($media ?: [[]]))))) as $medium => $values) {
+            $address[$medium] = trim((string) ($values[$s->field('post_address')][0] ?? ''));
+        }
+
+        $posts = array_map(static fn (array $ids): array => array_values(array_filter(array_map(static fn (int $id): string => $address[$id] ?? '', $ids))), $media);
+
+        return Instructions::bySale($sales, $numbers, Instructions::of($material, $project, $revision, $board, $owner, $posts, self::isPublishedPost(...)));
+    }
+
+    /**
+     * The record each of these records belongs to through `$relation` (a revision's board, a board's project) — one query for
+     * the referrers and one for their values. Where several hold it, the oldest wins, so the answer does not move.
+     *
+     * @param list<int> $records
+     * @return array<int, int> record → its owner
+     */
+    private function ownersOf(array $records, int $relation): array
+    {
+        $holders = $records === [] ? [] : $this->modelAsk(fn (): array => ModelDoor::shared()->referrers($records, $relation));
+        $out     = [];
+
+        foreach ($this->modelValuesOf($holders) as $holder => $values) {
+            foreach ($values[$relation] ?? [] as $held) {
+                $out[(int) $held] = min($out[(int) $held] ?? PHP_INT_MAX, (int) $holder);
+            }
+        }
+
+        return array_intersect_key($out, array_flip($records));
+    }
+
+    /** Idealbild P2 (verkauf.md §5: «Beitragsadresse nur, wenn veröffentlicht»): a published post or page of this site. */
+    private static function isPublishedPost(string $address): bool
+    {
+        if (wp_parse_url($address, PHP_URL_HOST) !== wp_parse_url(home_url('/'), PHP_URL_HOST)) {
+            return false;
+        }
+
+        $post = url_to_postid($address);
+
+        return $post > 0 && get_post_status($post) === 'publish';
     }
 
     /** D-1618: whether the model has a sale's packaging (list, line node, material and quantity). */
