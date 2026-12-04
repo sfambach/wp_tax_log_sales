@@ -47,13 +47,18 @@ final class PackingTest extends TestCase
         self::assertSame([], Packing::suggest($sales, self::sale(4, 999, [])));
     }
 
+    /** Since D-1690 the file also brings the instruction roles the manufacturing does not set already. */
     public function testTheBundledRolesAreTheDeclaredPackingRoles(): void
     {
         $bundled = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/roles-live.json'), true);
+        $instructions = ['item_project', 'posts', 'post_address'];
 
         foreach (Sales::PACKING_ROLES as $group => $keys) {
-            self::assertSame($keys, array_keys($bundled[$group]), $group);
+            self::assertSame($keys, array_values(array_diff(array_keys($bundled[$group]), $instructions)), $group);
         }
+
+        self::assertSame([], array_diff($instructions, Sales::INSTRUCTION_ROLES['fields']));
+        self::assertSame($instructions, array_values(array_intersect(array_keys($bundled['fields']), $instructions)));
     }
 
     /** @param list<PackingLine> $packing */
