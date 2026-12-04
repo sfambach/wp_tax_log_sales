@@ -159,9 +159,9 @@ final class OfferService
         foreach (OfferText::defaults() as $i => [$name, $text]) {
             $changes[] = ['op' => 'create_record', 'ref' => 'b' . $i, 'node' => (string) $s->node('offer_block')];
             $changes[] = ['op' => 'set_values', 'record' => '@b' . $i, 'values' => [
-                (string) $s->field('label')          => [$name],
-                (string) $s->field('block_text')     => [$text],
-            ] + ($s->find('fields', 'block_position') === null ? [] : [(string) $s->field('block_position') => [(string) (($i + 1) * 10)]])];
+                (string) $s->field('label')      => $name,
+                (string) $s->field('block_text') => $text,
+            ] + ($s->find('fields', 'block_position') === null ? [] : [(string) $s->field('block_position') => (string) (($i + 1) * 10)])];
         }
 
         $this->write($changes);
@@ -194,9 +194,9 @@ final class OfferService
             $answer = $this->write([
                 ['op' => 'create_record', 'ref' => 'offer', 'node' => (string) $s->node('offer')],
                 ['op' => 'set_values', 'record' => '@offer', 'values' => [
-                    (string) $s->field('label')          => [$title],
-                    (string) $s->field('offer_material') => [(string) $material],
-                    (string) $s->field('offer_text')     => [$text],
+                    (string) $s->field('label')          => $title,
+                    (string) $s->field('offer_material') => (string) $material,
+                    (string) $s->field('offer_text')     => $text,
                 ]],
             ]);
             $id = (int) ($answer['refs']['offer'] ?? 0);
@@ -221,7 +221,7 @@ final class OfferService
         }
 
         $text = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage);
-        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_text') => [$text]]]]);
+        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_text') => $text]]]);
         $this->offers = null;
     }
 
@@ -242,7 +242,7 @@ final class OfferService
         $keep  = array_intersect_key($typed, array_flip($this->editable()));
 
         if ($keep !== []) {
-            $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : [(string) $v], $keep)]]);
+            $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : (string) $v, $keep)]]);
         }
 
         $this->offers = null;
@@ -293,8 +293,8 @@ final class OfferService
         $s = $this->roles();
         $category = $s->find('fields', 'offer_category');
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [
-            (string) $s->field('offer_ebay_offer') => [(string) ($answer['offer_id'] ?? '')],
-        ] + ($category === null ? [] : [(string) $category => [(string) ($answer['category'] ?? $offer->category)]])]]);
+            (string) $s->field('offer_ebay_offer') => (string) ($answer['offer_id'] ?? ''),
+        ] + ($category === null ? [] : [(string) $category => (string) ($answer['category'] ?? $offer->category)])]]);
         $this->offers = null;
     }
 
@@ -307,7 +307,7 @@ final class OfferService
         }
 
         $listing = (string) ($this->channel(self::PUBLISH, ['offer_id' => $offer->ebayOffer])['listing_id'] ?? '');
-        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_listing') => [$listing]]]]);
+        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_listing') => $listing]]]);
         $this->offers = null;
 
         return $listing;
@@ -323,7 +323,7 @@ final class OfferService
         }
 
         $this->channel(self::END, ['offer_id' => $offer->ebayOffer]);
-        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_listing') => []]]]);
+        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_listing') => '']]]);
         $this->offers = null;
     }
 
@@ -337,7 +337,7 @@ final class OfferService
         }
 
         $this->channel(self::DELETE, ['offer_id' => $offer->ebayOffer, 'record' => $offer->id]);
-        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_ebay_offer') => []]]]);
+        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_ebay_offer') => '']]]);
         $this->offers = null;
     }
 
@@ -556,23 +556,39 @@ final class OfferService
         return $money !== null && $this->roles()->find('fields', 'money_amount') !== null && ModelDoor::shared()->targetOf($field) === $money;
     }
 
+    /**
+     * A number into its field, in the form the field holds (D-1656): a unit value gets its one part (key «0» = the part the record
+     * holds or a new one) with the number, «Stück» and no prefix — an offer counts pieces; a money part gets amount and currency;
+     * a plain field the number itself.
+     */
     private function putNumber(int $record, int $field, float $value): void
     {
-        $door = ModelDoor::shared();
+        $door   = ModelDoor::shared();
+        $s      = $this->roles();
+        $number = number_format($value, 2, '.', '');
 
         if ($this->ask(fn (): array => $door->amountFields([$field])) !== []) {
-            $this->ask(fn (): array => [$door->putAmount($record, $field, $value)]);
+            [$numberField, $unitField, $prefixField] = $this->ask(fn (): array => $door->unitValueFields());
+            $piece = $s->find('values', 'unit_piece');
 
-            return;
+            if ($piece === null) {
+                throw SalesError::fromModel('The structure names no «Stück» (unit_piece) for the offer count.');
+            }
+
+            $part = [(string) $numberField => $number, (string) $unitField => (string) $piece];
+
+            if ($prefixField > 0) {
+                $part[(string) $prefixField] = '';
+            }
+
+            $put = ['0' => $part];
+        } elseif ($this->isMoney($field)) {
+            $currency = $s->find('values', 'currency_default');
+            $unit     = (int) $s->find('fields', 'money_unit');
+            $put      = ['0' => array_filter([(string) $s->field('money_amount') => $number, (string) $unit => $currency === null ? '' : (string) $currency], static fn (string $v, string $k): bool => $v !== '' && $k !== '0', ARRAY_FILTER_USE_BOTH)];
+        } else {
+            $put = $number;
         }
-
-        $s        = $this->roles();
-        $number   = number_format($value, 2, '.', '');
-        $currency = $s->find('values', 'currency_default');
-        $unit     = $s->find('fields', 'money_unit');
-        $put      = $this->isMoney($field)
-            ? ['neu' => array_filter([$s->field('money_amount') => $number, (int) $unit => $currency === null ? '' : (string) $currency], static fn (string $v): bool => $v !== '')]
-            : [$number];
 
         $this->write([['op' => 'set_values', 'record' => (string) $record, 'values' => [(string) $field => $put]]]);
     }
