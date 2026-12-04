@@ -18,7 +18,7 @@ final class Plugin
     /** The page's address, owned here so the boot names it without compiling the page (D-1187). */
     public const PAGE = 'taxmod-verkauf';
 
-    /** W2-14: the letter of a sale's number (`V-<record>`), registered with the modeller's kinds of object number. */
+    /** D-1703: the letter of a sale's number (`V-<record>`), registered with the modeller's kinds of object number. */
     public const SALE_KIND = 'V';
 
     /**
@@ -78,7 +78,7 @@ final class Plugin
 
             return $roles;
         });
-        // W2-14: a sale's number is «V-<record>» on every screen and in the scan; the page has no view of one sale, so the scan
+        // D-1703: a sale's number is «V-<record>» on every screen and in the scan; the page has no view of one sale, so the scan
         // opens the list of all sales.
         add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::SALE_KIND => __('Verkauf', 'taxmod-sales')]);
         add_filter('taxmod_scan_links', static fn (mixed $links, mixed $kind, mixed $record): array => (is_array($links) ? $links : [])
