@@ -134,7 +134,7 @@ final class OffersPage
 
     private function saveDefaults(\Closure $here): string
     {
-        $number = static fn (string $key): float => (float) str_replace(',', '.', trim(str_replace(["\u{00A0}", ' '], '', (string) ($_POST[$key] ?? ''))));
+        $number = static fn (string $key): float => (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) ($_POST[$key] ?? '')) ?? 0);
         OfferService::saveDefaults($number('postage'), $number('packing'));
 
         return $here('defaults');

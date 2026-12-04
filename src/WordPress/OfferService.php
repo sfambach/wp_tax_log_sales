@@ -517,9 +517,9 @@ final class OfferService
             $money = $this->isMoney($field);
 
             foreach ($records as $id => $values) {
-                $raw = trim(str_replace(["\u{00A0}", ' ', ','], ['', '', '.'], (string) ($values[$field][0] ?? '')));
+                $raw = \Taxmod\Core\Renderer\DecimalText::typed((string) ($values[$field][0] ?? ''));
 
-                if ($raw === '' || ! is_numeric($raw)) {
+                if ($raw === null) {
                     continue;
                 }
 
@@ -536,9 +536,9 @@ final class OfferService
 
             foreach ($parts as $id => $byField) {
                 foreach ($byField as $field => $part) {
-                    $value = str_replace(',', '.', (string) ($read[$part][$amount][0] ?? ''));
+                    $value = \Taxmod\Core\Renderer\DecimalText::typed((string) ($read[$part][$amount][0] ?? ''));
 
-                    if (is_numeric($value)) {
+                    if ($value !== null) {
                         $out[$id][$field] = (float) $value;
                     }
                 }
