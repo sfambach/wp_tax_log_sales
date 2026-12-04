@@ -28,6 +28,14 @@ final class Sales
         'fields' => ['sale_packing', 'packing_part', 'packing_count'],
     ];
 
+    /**
+     * Idealbild P2 (D-1690): the instructions of a sold item — what it was built from (the manufacturing's revision, board and
+     * project), the posts there and the address of a post. Optional: without them an insert points to the site.
+     */
+    public const INSTRUCTION_ROLES = [
+        'fields' => ['assembled_revision', 'bare_board_revision', 'board_revisions', 'project_boards', 'item_project', 'posts', 'post_address'],
+    ];
+
     /** The platform the eBay module writes on its sales; only those read its old stages. */
     public const EBAY = 'ebay';
 

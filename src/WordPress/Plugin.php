@@ -21,6 +21,9 @@ final class Plugin
     /** D-1394: the one role table came with the modeller 0.2.118; dateCell and iconButton with 0.2.172 (D-1500); listHead with 0.2.180 (D-1526); the rights table with 0.2.237 (D-1585). */
     private const MODELLER = '0.2.304'; // R12 (D-1661): every button through ListPage::button
 
+    /** D-1690: sale numbers → their items' instruction addresses, see {@see SalesService::instructionsOf()}. */
+    public const INSTRUCTIONS = 'taxmod_sales_instructions';
+
     /** The module's name in the role table's declarations. */
     public const ROLE_MODULE = 'sales';
 
@@ -51,8 +54,8 @@ final class Plugin
                 }
             }
 
-            // D-1528: the stage field comes with a model change; until then the stages are only read. D-1618: the packaging likewise.
-            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES] as $optional) {
+            // D-1528: the stage field comes with a model change; until then the stages are only read. D-1618: the packaging likewise; D-1690 the instructions.
+            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES, Sales::INSTRUCTION_ROLES] as $optional) {
                 foreach ($optional as $group => $keys) {
                     foreach ($keys as $key) {
                         $roles[] = ['module' => self::ROLE_MODULE, 'group' => $group, 'key' => $key, 'required' => false];
@@ -94,6 +97,23 @@ final class Plugin
         add_filter('taxmod_logistics_process_bar', static fn (string $html, string $area): string => $area === 'outbound' && $html === '' && current_user_can(SalesRights::SELL)
             ? StagePage::bar(SalesService::stageCounts())
             : $html, 5, 2);
+
+        // D-1690 (Idealbild P2): where a sold item's instructions live, for any channel's packing insert (eBay today). Only
+        // addresses of published posts; nothing found, or a model that cannot tell, answers what came in. `mixed`: a filter's
+        // arguments come from any caller.
+        add_filter(self::INSTRUCTIONS, static function (mixed $found, mixed $numbers): mixed {
+            if (! is_array($numbers)) {
+                return $found;
+            }
+
+            try {
+                return (new SalesService())->instructionsOf(array_values(array_map('strval', $numbers)));
+            } catch (\TaxmodSales\Core\SalesError $error) {
+                error_log('Taxmod Sales: instructions not read: ' . $error->getMessage());
+
+                return $found;
+            }
+        }, 10, 2);
 
         // D-1147: a sale's items (with the material choice) are drawn when its row opens, not with the list.
         add_filter('taxmod_list_details', static fn (?string $html, string $source, array $args): ?string => $source === SalesPage::DETAILS
