@@ -81,4 +81,34 @@ final class SalesError extends \RuntimeException
     {
         return new self('not_packable', $sale, 'Sale ' . $sale . ' is not at «Packen» or is booked already.');
     }
+
+    public static function noOfferModel(): self
+    {
+        return new self('no_offer_model', '', 'The model has no offers yet (INF-074): the nodes «Angebote» and «Angebotsbausteine» are missing.');
+    }
+
+    public static function noSuchOffer(int $offer): self
+    {
+        return new self('no_such_offer', (string) $offer, sprintf('Offer %d does not exist.', $offer));
+    }
+
+    public static function offerIncomplete(string $missing): self
+    {
+        return new self('offer_incomplete', $missing, sprintf('The offer lacks: %s.', $missing));
+    }
+
+    public static function offerState(string $state): self
+    {
+        return new self('offer_state', $state, sprintf('Not possible while the offer is «%s».', $state));
+    }
+
+    public static function fromChannel(string $message): self
+    {
+        return new self('channel', '', $message);
+    }
+
+    public static function noChannel(): self
+    {
+        return new self('no_channel', '', 'The eBay module (wp_tax_api_ebay) does not offer listing yet.');
+    }
 }

@@ -4,6 +4,8 @@ namespace TaxmodSales\WordPress;
 
 use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\Stage;
+use TaxmodSales\Core\Offers;
+use TaxmodSales\WordPress\Admin\OffersPage;
 use TaxmodSales\WordPress\Admin\SalesPage;
 use TaxmodSales\WordPress\Admin\StagePage;
 
@@ -68,7 +70,8 @@ final class Plugin
             }
 
             // D-1528: the stage field comes with a model change; until then the stages are only read. D-1618: the packaging likewise; D-1690 the instructions.
-            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES, Sales::INSTRUCTION_ROLES] as $optional) {
+            // INF-074: the offers and their standard texts, likewise optional until the model change is in.
+            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES, Sales::INSTRUCTION_ROLES, Offers::ROLES, Offers::OPTIONAL_ROLES] as $optional) {
                 foreach ($optional as $group => $keys) {
                     foreach ($keys as $key) {
                         $roles[] = ['module' => self::ROLE_MODULE, 'group' => $group, 'key' => $key, 'required' => false];
@@ -94,6 +97,15 @@ final class Plugin
                 'area'   => 'outbound',
                 'capability' => SalesRights::SELL,
                 'render' => static fn (): string => (new SalesPage())->render(),
+            ];
+
+            // INF-074, D-977: the offers, before the stages — an offer comes before a sale.
+            $pages[] = [
+                'slug'       => OffersPage::SLUG,
+                'label'      => __('Angebote', 'taxmod-sales'),
+                'area'       => 'outbound',
+                'capability' => SalesRights::SELL,
+                'render'     => static fn (): string => (new OffersPage())->render(),
             ];
 
             // D-1528: every stage of the Warenausgang is a screen of its own; the navigation shows its open sales from the last count.
@@ -142,6 +154,10 @@ final class Plugin
 
         // ⚠️ *Only where admin-post.php answers (D-1187, D-1244); the page itself is named only inside the handler (D-1254).*
         if (self::handlesAdminActions()) {
+            foreach (OffersPage::ACTIONS as $action) {
+                add_action('admin_post_' . $action, static fn () => (new OffersPage())->handle($action));
+            }
+
             foreach (StagePage::ACTIONS as $action) {
                 add_action('admin_post_' . $action, static fn () => (new StagePage(Stage::SOLD))->handle($action));
             }

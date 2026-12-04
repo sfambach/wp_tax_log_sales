@@ -31,6 +31,20 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
   prints a QR code for each. Roles (optional): `assembled_revision`, `bare_board_revision`, `board_revisions`, `project_boards`
   (set by the manufacturing), `item_project`, `posts`, `post_address` (bundled in `roles-live.json`).
 
+- **Angebote (INF-074, D-976, D-977)**: Warenausgang › Angebote. «Anlegen und füllen» makes an offer for a material: its name as
+  title, what lies in stock as quantity, the default postage, and the text from the standard texts («Angebotsbausteine», one
+  record per block, placeholders `{titel} {beschreibung} {projekt} {github} {anzahl} {preis} {porto} {material} {verpackung}
+  {gewinn}`; a line whose placeholder stays empty falls away). «Standardtexte anlegen» writes his approved texts of 2026-12-04
+  as the first blocks. The text stays editable at the offer; «Text neu füllen» composes it again. The costs: the mean landed
+  price of the purchases its lots came from, the packing from the page's defaults, the profit what is left of the price.
+  The description comes from the first published post of the material's revision, board or project (the D-1690 chain).
+  Then, through the eBay module's filters (`taxmod_ebay_listing_*`, wp_tax_api_ebay): **Vorbereiten** (unpublished at eBay),
+  **Einstellen** (after a question with price, postage and quantity; administrators only, a day's limit — D-978),
+  **Aktualisieren**, **Beenden** (back to prepared) and **Zurücknehmen** (back to draft) — every step goes back (D-1611).
+  Roles (optional until the model change is in): nodes `offer`, `offer_block`; fields `offer_material`, `offer_count`,
+  `offer_price`, `offer_postage`, `offer_text`, `offer_ebay_offer`, `offer_listing`, `block_text`; optional `offer_category`,
+  `block_position`, `project_repository`.
+
 Concept and decisions: [`docs/pakete/verkauf/konzept.md`](https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/verkauf/konzept.md),
 D-1260 in the modeller's decision log.
 
@@ -53,7 +67,7 @@ D-1260 in the modeller's decision log.
 
 ## Not yet built
 
-- The shipment record, the eBay shipping page moving here, stock leaving at «Übergeben» (D-1528 stages 2–4); offers, returns, payment.
+- The shipment record, the eBay shipping page moving here, stock leaving at «Übergeben» (D-1528 stages 2–4); returns, payment; offers on channels other than eBay.
 - A sale entered by hand.
 
 ## Authors
