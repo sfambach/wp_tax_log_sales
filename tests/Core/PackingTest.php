@@ -52,6 +52,11 @@ final class PackingTest extends TestCase
     {
         $bundled = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/roles-live.json'), true);
         $instructions = ['item_project', 'posts', 'post_address'];
+        // INF-074: the offers' text is the inherited «Beschreibung», the same id on every site, so it is bundled too; the
+        // other offer roles come with the model change and are set as the module's structure option.
+        $offers = ['offer_text', 'block_text'];
+        self::assertSame([], array_diff($offers, \TaxmodSales\Core\Offers::ROLES['fields']));
+        $instructions = [...$instructions, ...$offers];
 
         foreach (Sales::PACKING_ROLES as $group => $keys) {
             self::assertSame($keys, array_values(array_diff(array_keys($bundled[$group]), $instructions)), $group);
@@ -59,6 +64,7 @@ final class PackingTest extends TestCase
 
         self::assertSame([], array_diff($instructions, Sales::INSTRUCTION_ROLES['fields']));
         self::assertSame($instructions, array_values(array_intersect(array_keys($bundled['fields']), $instructions)));
+        self::assertSame([], array_values(array_diff(array_keys($bundled['fields']), Sales::PACKING_ROLES['fields'], $instructions)), 'nothing bundled that is not declared');
     }
 
     /** @param list<PackingLine> $packing */
