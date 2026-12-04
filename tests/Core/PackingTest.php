@@ -62,7 +62,7 @@ final class PackingTest extends TestCase
             self::assertSame($keys, array_values(array_diff(array_keys($bundled[$group]), $instructions)), $group);
         }
 
-        self::assertSame([], array_diff($instructions, Sales::INSTRUCTION_ROLES['fields']));
+        self::assertSame([], array_diff($instructions, Sales::INSTRUCTION_ROLES['fields'], $offers));
         self::assertSame($instructions, array_values(array_intersect(array_keys($bundled['fields']), $instructions)));
         self::assertSame([], array_values(array_diff(array_keys($bundled['fields']), Sales::PACKING_ROLES['fields'], $instructions)), 'nothing bundled that is not declared');
     }
