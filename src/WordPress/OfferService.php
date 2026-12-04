@@ -202,8 +202,8 @@ final class OfferService
             $id = (int) ($answer['refs']['offer'] ?? 0);
 
             if ($id > 0) {
-                $this->putNumber($id, $s->field('offer_count'), $count);
-                $this->putNumber($id, $s->field('offer_postage'), $d['postage']);
+                $this->putNumber($id, $s->field('offer_count'), $count, 'unit_piece');
+                $this->putNumber($id, $s->field('offer_postage'), $d['postage'], 'currency_default');
             }
         });
         $this->offers = null;
@@ -558,10 +558,10 @@ final class OfferService
 
     /**
      * A number into its field, in the form the field holds (D-1656): a unit value gets its one part (key «0» = the part the record
-     * holds or a new one) with the number, «Stück» and no prefix — an offer counts pieces; a money part gets amount and currency;
-     * a plain field the number itself.
+     * holds or a new one) with the number, the unit the role names (unit_piece for the count, currency_default — Euro — for
+     * price and postage; «Geldbetrag» is a unit value too) and no prefix; a plain field the number itself.
      */
-    private function putNumber(int $record, int $field, float $value): void
+    private function putNumber(int $record, int $field, float $value, string $unitRole): void
     {
         $door   = ModelDoor::shared();
         $s      = $this->roles();
@@ -569,23 +569,19 @@ final class OfferService
 
         if ($this->ask(fn (): array => $door->amountFields([$field])) !== []) {
             [$numberField, $unitField, $prefixField] = $this->ask(fn (): array => $door->unitValueFields());
-            $piece = $s->find('values', 'unit_piece');
+            $unit = $s->find('values', $unitRole);
 
-            if ($piece === null) {
-                throw SalesError::fromModel('The structure names no «Stück» (unit_piece) for the offer count.');
+            if ($unit === null) {
+                throw SalesError::fromModel('The structure names no unit «' . $unitRole . '» for an offer number.');
             }
 
-            $part = [(string) $numberField => $number, (string) $unitField => (string) $piece];
+            $part = [(string) $numberField => $number, (string) $unitField => (string) $unit];
 
             if ($prefixField > 0) {
                 $part[(string) $prefixField] = '';
             }
 
             $put = ['0' => $part];
-        } elseif ($this->isMoney($field)) {
-            $currency = $s->find('values', 'currency_default');
-            $unit     = (int) $s->find('fields', 'money_unit');
-            $put      = ['0' => array_filter([(string) $s->field('money_amount') => $number, (string) $unit => $currency === null ? '' : (string) $currency], static fn (string $v, string $k): bool => $v !== '' && $k !== '0', ARRAY_FILTER_USE_BOTH)];
         } else {
             $put = $number;
         }
