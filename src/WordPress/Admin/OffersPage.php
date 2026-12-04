@@ -33,6 +33,9 @@ final class OffersPage
     private const FORM = 'taxmod-offers-bulk';
     private const ALL = 'all';
 
+    /** Why eBay cannot list now, '' when it can; read once per page. */
+    private ?string $notReady = null;
+
     public function __construct(private readonly OfferService $service = new OfferService())
     {
     }
@@ -101,9 +104,11 @@ final class OffersPage
                 }
 
                 if ($action === self::BULK_END) {
-                    array_walk($ticked, fn (int $o) => $this->service->end($o));
+                    // From «Alle» the ticked rows may mix states: only what runs at eBay ends.
+                    $listed = array_values(array_filter($ticked, fn (int $o): bool => $this->service->offer($o)->state() === Offer::LISTED));
+                    array_walk($listed, fn (int $o) => $this->service->end($o));
 
-                    return $here('ended', 0, count($ticked));
+                    return $here('ended', 0, count($listed));
                 }
 
                 return match (sanitize_key((string) ($_POST['do'] ?? ''))) {
@@ -212,7 +217,8 @@ final class OffersPage
         $bulk   = match ($tab) {
             Offer::DRAFT  => [self::BULK_PREPARE => __('Vorbereiten', 'taxmod-sales')],
             Offer::LISTED => [self::BULK_END => __('Beenden', 'taxmod-sales')],
-            default       => [],
+            Offer::PREPARED => [],
+            default       => [self::BULK_PREPARE => __('Vorbereiten', 'taxmod-sales'), self::BULK_END => __('Beenden', 'taxmod-sales')],
         };
         $html   = '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
             . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, $count, '', true);
@@ -252,15 +258,17 @@ final class OffersPage
     private function buttons(Offer $offer, string $tab): string
     {
         $f = ['offer' => $offer->id, 'tab' => $tab];
+        // Grey with the reason as tooltip while eBay cannot list (not connected, keys missing), UI 03.12.
+        $no = $this->notReady ??= $this->service->channelNotReady();
 
         return match ($offer->state()) {
-            Offer::DRAFT => $this->postButton($f + ['do' => 'prepare'], __('Bei eBay vorbereiten', 'taxmod-sales'), sprintf(__('«%s» bei eBay unveröffentlicht anlegen?', 'taxmod-sales'), $offer->title), 'cloud-upload', true)
+            Offer::DRAFT => $this->postButton($f + ['do' => 'prepare'], __('Bei eBay vorbereiten', 'taxmod-sales'), sprintf(__('«%s» bei eBay unveröffentlicht anlegen?', 'taxmod-sales'), $offer->title), 'cloud-upload', true, disabled: $no)
                 . $this->postButton($f + ['do' => 'remove'], __('Angebot löschen', 'taxmod-sales'), sprintf(__('Angebot «%s» löschen?', 'taxmod-sales'), $offer->title), ListPage::ICON_DELETE),
-            Offer::PREPARED => $this->postButton($f + ['do' => 'publish'], __('Bei eBay einstellen', 'taxmod-sales'), self::publishQuestion($offer), 'megaphone', true)
-                . $this->postButton($f + ['do' => 'prepare'], __('Bei eBay aktualisieren', 'taxmod-sales'), __('Angebot bei eBay mit dem aktuellen Stand überschreiben?', 'taxmod-sales'), 'update')
-                . $this->postButton($f + ['do' => 'withdraw'], __('Bei eBay zurücknehmen', 'taxmod-sales'), __('Das vorbereitete Angebot bei eBay löschen? Hier bleibt es als Entwurf.', 'taxmod-sales'), ListPage::ICON_UNDO),
-            Offer::LISTED => $this->postButton($f + ['do' => 'prepare'], __('Bei eBay aktualisieren', 'taxmod-sales'), __('Das laufende Angebot bei eBay mit Text, Preis und Anzahl von hier überschreiben?', 'taxmod-sales'), 'update', true)
-                . $this->postButton($f + ['do' => 'end'], __('Angebot beenden', 'taxmod-sales'), __('Das Angebot bei eBay beenden? Es bleibt vorbereitet und kann wieder eingestellt werden.', 'taxmod-sales'), ListPage::ICON_UNDO),
+            Offer::PREPARED => $this->postButton($f + ['do' => 'publish'], __('Bei eBay einstellen', 'taxmod-sales'), self::publishQuestion($offer), 'megaphone', true, disabled: $no)
+                . $this->postButton($f + ['do' => 'prepare'], __('Bei eBay aktualisieren', 'taxmod-sales'), __('Angebot bei eBay mit dem aktuellen Stand überschreiben?', 'taxmod-sales'), 'update', disabled: $no)
+                . $this->postButton($f + ['do' => 'withdraw'], __('Bei eBay zurücknehmen', 'taxmod-sales'), __('Das vorbereitete Angebot bei eBay löschen? Hier bleibt es als Entwurf.', 'taxmod-sales'), ListPage::ICON_UNDO, disabled: $no),
+            Offer::LISTED => $this->postButton($f + ['do' => 'prepare'], __('Bei eBay aktualisieren', 'taxmod-sales'), __('Das laufende Angebot bei eBay mit Text, Preis und Anzahl von hier überschreiben?', 'taxmod-sales'), 'update', true, disabled: $no)
+                . $this->postButton($f + ['do' => 'end'], __('Angebot beenden', 'taxmod-sales'), __('Das Angebot bei eBay beenden? Es bleibt vorbereitet und kann wieder eingestellt werden.', 'taxmod-sales'), ListPage::ICON_UNDO, disabled: $no),
             default => '',
         };
     }
@@ -320,8 +328,12 @@ final class OffersPage
      *
      * @param array<string, string|int> $fields
      */
-    private function postButton(array $fields, string $label, string $question, string $icon, bool $primary = false): string
+    private function postButton(array $fields, string $label, string $question, string $icon, bool $primary = false, string $disabled = ''): string
     {
+        if ($disabled !== '') {
+            return ListPage::iconButton($icon, $label, disabled: $disabled, primary: $primary);
+        }
+
         return '<form method="post" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '" ' . ListPage::confirm($question) . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION] + $fields)
             . ListPage::iconButton($icon, $label, primary: $primary) . '</form>';
