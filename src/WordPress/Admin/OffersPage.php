@@ -41,7 +41,7 @@ final class OffersPage
     {
         $screen  = __('Angebote', 'taxmod-sales');
         $hint    = __('Ein Angebot ist ein Material zu einem Preis bei eBay. «Anlegen» füllt Titel, Anzahl aus dem Bestand, Porto und den Text aus den Angebotsbausteinen; den Text kannst du danach ändern. «Vorbereiten» legt es bei eBay unveröffentlicht an, erst «Einstellen» stellt es online (D-977).', 'taxmod-sales');
-        $page    = static fn (array $sections, array $tiles = [], string $tabs = ''): string => ListPage::page($screen, $tiles, $sections, Plugin::VERSION, 'Taxmod Sales', $hint, $tabs);
+        $page    = static fn (array $sections, array $tiles = [], string $tabs = ''): string => ListPage::page($screen, $tiles, $sections, Plugin::VERSION, hint: $hint, tabs: $tabs);
         $missing = $this->service->missing();
 
         if ($missing !== []) {

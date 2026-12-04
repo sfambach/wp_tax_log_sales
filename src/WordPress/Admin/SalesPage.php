@@ -41,7 +41,7 @@ final class SalesPage
     {
         $screen = __('Verkäufe', 'taxmod-sales');
         $hint   = __('Ein Verkauf ist gebucht, wenn jeder Artikel ein Material hat und aus einem Bestandsposten abgegangen ist. Fehlt der Bestand, wird er zum Verkaufsdatum nacherfasst (D-1260).', 'taxmod-sales');
-        $page   = static fn (array $sections, array $tiles = [], string $tabs = ''): string => ListPage::page($screen, $tiles, $sections, Plugin::VERSION, 'Taxmod Sales', $hint, $tabs);
+        $page   = static fn (array $sections, array $tiles = [], string $tabs = ''): string => ListPage::page($screen, $tiles, $sections, Plugin::VERSION, hint: $hint, tabs: $tabs);
         $missing = $this->service->missingRoles();
 
         if ($missing !== []) {

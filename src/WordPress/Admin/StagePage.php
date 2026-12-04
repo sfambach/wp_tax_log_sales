@@ -54,7 +54,7 @@ final class StagePage
         $page    = fn (string $html, string $bar = '', ?int $count = null): string => ListPage::page(
             /* translators: 1: stage, 2: number of sales in it */
             $count === null ? $names[$this->stage] : sprintf(__('%1$s (%2$s)', 'taxmod-sales'), $names[$this->stage], ListPage::number($count, 0)),
-            [], [['html' => $html]], Plugin::VERSION, 'Taxmod Sales', self::hint($this->stage), $bar);
+            [], [['html' => $html]], Plugin::VERSION, hint: self::hint($this->stage), tabs: $bar);
         $missing = $this->service->missingRoles();
 
         if ($missing !== []) {
