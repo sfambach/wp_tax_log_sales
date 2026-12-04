@@ -13,13 +13,19 @@ use TaxmodSales\WordPress\Admin\StagePage;
  */
 final class Plugin
 {
-    public const VERSION = '0.0.24';
+    public const VERSION = '0.0.25';
 
     /** The page's address, owned here so the boot names it without compiling the page (D-1187). */
     public const PAGE = 'taxmod-verkauf';
 
-    /** D-1394: the one role table came with the modeller 0.2.118; dateCell and iconButton with 0.2.172 (D-1500); listHead with 0.2.180 (D-1526); the rights table with 0.2.237 (D-1585). */
-    private const MODELLER = '0.2.304'; // R12 (D-1661): every button through ListPage::button
+    /**
+     * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
+     * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
+     *
+     * D-1394: the one role table came with the modeller 0.2.118; dateCell and iconButton with 0.2.172 (D-1500); listHead with 0.2.180 (D-1526);
+     * the rights table with 0.2.237 (D-1585); every button through ListPage::button with 0.2.304 (R12, D-1661).
+     */
+    public const MIN_MODELLER = '0.2.304';
 
     /** The module's name in the role table's declarations. */
     public const ROLE_MODULE = 'sales';
@@ -32,9 +38,13 @@ final class Plugin
 
     public function bootWhenModellerIsThere(): void
     {
-        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MODELLER, '<')) {
+        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER, '<')) {
             add_action('admin_notices', static function (): void {
-                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Taxmod Sales braucht den aktiven Taxonomy Modeller ab %s.', 'taxmod-sales'), self::MODELLER)) . '</p></div>';
+                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(
+                    /* translators: %s: the oldest Taxonomy Modeller version this release needs */
+                    __('Taxmod Sales braucht den aktiven Taxonomy Modeller ab %s.', 'taxmod-sales'),
+                    self::MIN_MODELLER
+                )) . '</p></div>';
             });
 
             return;
