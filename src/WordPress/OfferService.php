@@ -225,12 +225,27 @@ final class OfferService
         $this->offers = null;
     }
 
-    /** The modeller's own controls for the offer's fields, the material chosen with its record choice (D-1250). */
-    public function controls(int $id, string $formId): string
+    /**
+     * The modeller's own controls for the offer's fields, the material chosen with its record choice (D-1250), each under the
+     * field's own name from the field catalogue (Stefan 05.12.: «man weiß nicht, woher die Werte kommen»).
+     *
+     * @return list<array{label: string, control: string}>
+     */
+    public function controls(int $id, string $formId): array
     {
-        $s = $this->roles();
+        $s        = $this->roles();
+        $door     = ModelDoor::shared();
+        $controls = $door->controls($s->node('offer'), $this->editable(), 'offer_fields', $formId, $id);
+        $names    = $this->ask(fn (): array => $door->fields($s->node('offer')));
+        $rows     = [];
 
-        return implode('', array_map('strval', ModelDoor::shared()->controls($s->node('offer'), $this->editable(), 'offer_fields', $formId, $id)));
+        foreach ($this->editable() as $field) {
+            if (isset($controls[$field])) {
+                $rows[] = ['label' => (string) ($names[$field]['name'] ?? ''), 'control' => (string) $controls[$field]];
+            }
+        }
+
+        return $rows;
     }
 
     /** @param array<int|string, mixed> $submitted `$_POST['offer']` */
