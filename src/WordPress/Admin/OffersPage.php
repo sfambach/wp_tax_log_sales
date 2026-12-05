@@ -140,7 +140,7 @@ final class OffersPage
     private function saveDefaults(\Closure $here): string
     {
         $number = static fn (string $key): float => (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) ($_POST[$key] ?? '')) ?? 0);
-        OfferService::saveDefaults($number('postage'), $number('packing'));
+        OfferService::saveDefaults($number('postage'), $number('packing'), $number('markup'));
 
         return $here('defaults');
     }
@@ -207,6 +207,7 @@ final class OffersPage
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'defaults'])
             . '<p><label>' . esc_html__('Porto (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'postage', (string) $d['postage']) . '</label> '
             . '<label>' . esc_html__('Verpackung und Beileger je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'packing', (string) $d['packing']) . '</label> '
+            . '<label>' . esc_html__('Aufschlag je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'markup', (string) $d['markup']) . '</label> '
             . ListPage::button(__('Speichern', 'taxmod-sales')) . '</p></form>';
     }
 
@@ -379,7 +380,7 @@ final class OffersPage
     {
         $n    = absint($_GET['n'] ?? 0);
         $text = match (sanitize_key((string) ($_GET['msg'] ?? ''))) {
-            'created'   => __('Angebot angelegt und gefüllt. Bitte Preis prüfen.', 'taxmod-sales'),
+            'created'   => __('Angebot angelegt und gefüllt. Preis = Einstand + Verpackung + Aufschlag, auf ,90 gerundet – bitte prüfen.', 'taxmod-sales'),
             'seeded'    => sprintf(_n('%d Angebotsbaustein angelegt.', '%d Angebotsbausteine angelegt.', $n, 'taxmod-sales'), $n),
             'defaults'  => __('Vorgaben gespeichert.', 'taxmod-sales'),
             'saved'     => __('Angebot gespeichert.', 'taxmod-sales'),
