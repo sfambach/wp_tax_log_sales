@@ -17,10 +17,6 @@ final class OfferText
     public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'gewinn'];
 
     /**
-     * @param list<string>          $blocks
-     * @param array<string, string> $values placeholder → text, '' when unknown
-     */
-    /**
      * Stefan 05.12. (card «Kosten + Aufschlag, auf ,90»): the price a new offer proposes — landed cost per piece, packing and a
      * fixed markup, rounded up to the next ,90. Null without a landed cost: then the price is typed by hand.
      */
@@ -36,6 +32,10 @@ final class OfferText
         return $sum <= $euros + 0.90 ? $euros + 0.90 : $euros + 1.90;
     }
 
+    /**
+     * @param list<string>          $blocks
+     * @param array<string, string> $values placeholder → text, '' when unknown
+     */
     public static function compose(array $blocks, array $values): string
     {
         $out = [];
