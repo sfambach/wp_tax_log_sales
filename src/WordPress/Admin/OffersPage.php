@@ -297,7 +297,7 @@ final class OffersPage
             . ($missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Für eBay fehlt noch: %s', 'taxmod-sales'), implode(', ', array_map(self::missingName(...), $missing)))) . '</p></div>')
             . '<form method="post" id="' . esc_attr($form) . '" class="taxmod-offer-form" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'save', 'offer' => $offer->id, 'editing' => 1])
-            . $this->service->controls($offer->id, $form)
+            . ListPage::form($this->service->controls($offer->id, $form))
             . '<p>' . ListPage::button(__('Speichern', 'taxmod-sales'), '', true) . '</p></form>'
             . '<p>' . $this->postButton(['do' => 'refill', 'offer' => $offer->id, 'editing' => 1], __('Text neu aus Bausteinen füllen', 'taxmod-sales'),
                 __('Den Text aus den Angebotsbausteinen neu füllen? Deine Änderungen am Text gehen dabei verloren.', 'taxmod-sales'), 'update')
