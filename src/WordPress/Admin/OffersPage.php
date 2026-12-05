@@ -199,15 +199,21 @@ final class OffersPage
         return $why === '' ? '' : '<div class="notice notice-warning inline"><p>' . esc_html($why) . '</p></div>';
     }
 
+    /** D-1715: an amount of money in its input with two decimals — «2,90», not «2,9»; ListPage::field shows the site's decimal sign. */
+    private static function amount(float|int|string $value): string
+    {
+        return number_format((float) $value, 2, '.', '');
+    }
+
     private function defaultsForm(): string
     {
         $d = OfferService::defaults();
 
         return '<form method="post" class="taxmod-offers-defaults" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'defaults'])
-            . '<p><label>' . esc_html__('Porto (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'postage', (string) $d['postage']) . '</label> '
-            . '<label>' . esc_html__('Verpackung und Beileger je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'packing', (string) $d['packing']) . '</label> '
-            . '<label>' . esc_html__('Aufschlag je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'markup', (string) $d['markup']) . '</label> '
+            . '<p><label>' . esc_html__('Porto (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'postage', self::amount($d['postage'])) . '</label> '
+            . '<label>' . esc_html__('Verpackung und Beileger je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'packing', self::amount($d['packing'])) . '</label> '
+            . '<label>' . esc_html__('Aufschlag je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'markup', self::amount($d['markup'])) . '</label> '
             . ListPage::button(__('Speichern', 'taxmod-sales')) . '</p></form>';
     }
 
