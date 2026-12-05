@@ -86,4 +86,13 @@ final class OfferTest extends TestCase
         self::assertStringContainsString('Bastelprojekt', $all);
         self::assertStringNotContainsString('http', $all);
     }
+
+    public function testSuggestedPriceIsCostPackingMarkupUpToNinety(): void
+    {
+        self::assertSame(2.90, OfferText::suggestedPrice(0.72, 0.50, 1.00));
+        self::assertSame(3.90, OfferText::suggestedPrice(1.58, 0.50, 1.00));
+        self::assertSame(1.90, OfferText::suggestedPrice(0.40, 0.50, 1.00));
+        self::assertSame(3.90, OfferText::suggestedPrice(1.41, 0.50, 1.00));
+        self::assertNull(OfferText::suggestedPrice(null, 0.50, 1.00));
+    }
 }

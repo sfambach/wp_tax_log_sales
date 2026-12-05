@@ -30,6 +30,7 @@ final class OfferService
     public const DEFAULTS = 'taxmod_sales_offer_defaults';
     private const POSTAGE = 2.90;
     private const PACKING = 0.15;
+    private const MARKUP = 1.00;
 
     /** @var list<Offer>|null */
     private ?array $offers = null;
@@ -74,7 +75,7 @@ final class OfferService
         return is_string($why) ? $why : '';
     }
 
-    /** @return array{postage: float, packing: float} */
+    /** @return array{postage: float, packing: float, markup: float} */
     public static function defaults(): array
     {
         $stored = get_option(self::DEFAULTS, []);
@@ -83,12 +84,13 @@ final class OfferService
         return [
             'postage' => is_numeric($stored['postage'] ?? null) ? (float) $stored['postage'] : self::POSTAGE,
             'packing' => is_numeric($stored['packing'] ?? null) ? (float) $stored['packing'] : self::PACKING,
+            'markup'  => is_numeric($stored['markup'] ?? null) ? (float) $stored['markup'] : self::MARKUP,
         ];
     }
 
-    public static function saveDefaults(float $postage, float $packing): void
+    public static function saveDefaults(float $postage, float $packing, float $markup): void
     {
-        update_option(self::DEFAULTS, ['postage' => max(0.0, $postage), 'packing' => max(0.0, $packing)], false);
+        update_option(self::DEFAULTS, ['postage' => max(0.0, $postage), 'packing' => max(0.0, $packing), 'markup' => max(0.0, $markup)], false);
     }
 
     /** @return list<Offer> */
@@ -187,10 +189,11 @@ final class OfferService
         $title  = (string) ($this->valuesOf([$material])[$material][$s->field('label')][0] ?? '');
         $count  = $this->inStock($material);
         $d      = self::defaults();
-        $text   = $this->compose($material, $title, $count, null, $d['postage']);
+        $price  = OfferText::suggestedPrice($this->unitCost($material), $d['packing'], $d['markup']);
+        $text   = $this->compose($material, $title, $count, $price, $d['postage']);
 
         $id = 0;
-        ModelDoor::inAct(function () use ($s, $material, $title, $text, $count, $d, &$id): void {
+        ModelDoor::inAct(function () use ($s, $material, $title, $text, $count, $d, $price, &$id): void {
             $answer = $this->write([
                 ['op' => 'create_record', 'ref' => 'offer', 'node' => (string) $s->node('offer')],
                 ['op' => 'set_values', 'record' => '@offer', 'values' => [
@@ -204,6 +207,10 @@ final class OfferService
             if ($id > 0) {
                 $this->putNumber($id, $s->field('offer_count'), $count, 'unit_piece');
                 $this->putNumber($id, $s->field('offer_postage'), $d['postage'], 'currency_default');
+
+                if ($price !== null) {
+                    $this->putNumber($id, $s->field('offer_price'), $price, 'currency_default');
+                }
             }
         });
         $this->offers = null;
@@ -225,12 +232,27 @@ final class OfferService
         $this->offers = null;
     }
 
-    /** The modeller's own controls for the offer's fields, the material chosen with its record choice (D-1250). */
-    public function controls(int $id, string $formId): string
+    /**
+     * The modeller's own controls for the offer's fields, the material chosen with its record choice (D-1250), each under the
+     * field's own name from the field catalogue (Stefan 05.12.: «man weiß nicht, woher die Werte kommen»).
+     *
+     * @return list<array{label: string, control: string}>
+     */
+    public function controls(int $id, string $formId): array
     {
-        $s = $this->roles();
+        $s        = $this->roles();
+        $door     = ModelDoor::shared();
+        $controls = $door->controls($s->node('offer'), $this->editable(), 'offer_fields', $formId, $id);
+        $names    = $this->ask(fn (): array => $door->fields($s->node('offer')));
+        $rows     = [];
 
-        return implode('', array_map('strval', ModelDoor::shared()->controls($s->node('offer'), $this->editable(), 'offer_fields', $formId, $id)));
+        foreach ($this->editable() as $field) {
+            if (isset($controls[$field])) {
+                $rows[] = ['label' => (string) ($names[$field]['name'] ?? ''), 'control' => (string) $controls[$field]];
+            }
+        }
+
+        return $rows;
     }
 
     /** @param array<int|string, mixed> $submitted `$_POST['offer']` */
