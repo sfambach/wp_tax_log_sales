@@ -624,8 +624,15 @@ final class SalesService
             ...array_map(static fn (PackingLine $line): int => $line->material, $sale->packing)])));
         $plan      = BookingPlan::of($sale, self::lotList($this->stock(self::LOTS_OF, ['materials' => $materials])));
         $relation  = $this->roles()->field('item_lot');
+        // Shop S2 / D-1720: the offer it came through, so the stock takes the piece from that offer's contingent in the same act.
+        try {
+            $offer = (new OfferService())->offerOfSale($sale);
+        } catch (SalesError $error) {
+            error_log('Taxmod Sales: offer of sale ' . $sale->number . ' not found: ' . $error->getMessage());
+            $offer = 0;
+        }
 
-        $answer = ModelDoor::inAct(function () use ($sale, $plan, $relation): int {
+        $answer = ModelDoor::inAct(function () use ($sale, $plan, $relation, $offer): int {
             foreach ($plan as $i => $line) {
                 if ($line['lot'] === null) {
                     $plan[$i]['lot'] = (int) $this->stock(self::BOOK_BACKFILL, [
@@ -635,7 +642,7 @@ final class SalesService
                 }
             }
 
-            $issue = (int) $this->stock(self::BOOK_SALE, [
+            $issue = (int) $this->stock(self::BOOK_SALE, array_filter(['offer' => $offer]) + [
                 'sale'  => $sale->id,
                 'lines' => self::issueLines($plan),
                 'date'  => $sale->day(),

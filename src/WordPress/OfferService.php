@@ -538,6 +538,45 @@ final class OfferService
         return $result;
     }
 
+    /**
+     * The offer a sale came through (Shop S1/S2, D-1720): same material, its channel the sale's platform (a name, or a company
+     * record), prepared or listed. 0 when there is none — then the stock books the sale without an offer's contingent.
+     */
+    public function offerOfSale(\TaxmodSales\Core\Sale $sale): int
+    {
+        if (! $this->canOffer()) {
+            return 0;
+        }
+
+        $platform = trim($sale->platform);
+
+        if (ctype_digit($platform)) {
+            $platform = (string) ($this->valuesOf([(int) $platform])[(int) $platform][$this->roles()->field('label')][0] ?? $platform);
+        }
+
+        $channel = Channels::forCompany($platform);
+
+        if ($channel === null) {
+            return 0;
+        }
+
+        $materials = array_values(array_filter(array_map(static fn ($item): ?int => $item->material, $sale->items)));
+
+        foreach ($this->offers() as $offer) {
+            if ($offer->isOut() && in_array($offer->material, $materials, true)) {
+                try {
+                    if ($this->channelOf($offer)->key() === $channel->key()) {
+                        return $offer->id;
+                    }
+                } catch (SalesError) {
+                    continue;
+                }
+            }
+        }
+
+        return 0;
+    }
+
     /** Throttle of the quantity check while pages are drawn (Shop S2): a new sale reaches the other channels within this. */
     public const RECONCILED = 'taxmod_sales_reconciled';
     private const RECONCILE_EVERY = 15 * MINUTE_IN_SECONDS;
