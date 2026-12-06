@@ -14,19 +14,20 @@ namespace TaxmodSales\Core;
 final class OfferText
 {
     /** The placeholders a block may use, for the hint beside the blocks. */
-    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'gewinn'];
+    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn'];
 
     /**
      * Stefan 05.12. (card «Kosten + Aufschlag, auf ,90»): the price a new offer proposes — landed cost per piece, packing and a
-     * fixed markup, rounded up to the next ,90. Null without a landed cost: then the price is typed by hand.
+     * fixed markup, rounded up to the next ,90. Null without a landed cost: then the price is typed by hand. Stefan 06.12.: the
+     * flat consumables per solder joint of a built board (frozen in its calculation) join the cost.
      */
-    public static function suggestedPrice(?float $cost, float $packing, float $markup): ?float
+    public static function suggestedPrice(?float $cost, float $packing, float $markup, float $consumables = 0.0): ?float
     {
         if ($cost === null || $cost <= 0) {
             return null;
         }
 
-        $sum   = round($cost + max(0.0, $packing) + max(0.0, $markup), 2);
+        $sum   = round($cost + max(0.0, $packing) + max(0.0, $markup) + max(0.0, $consumables), 2);
         $euros = floor($sum);
 
         return $sum <= $euros + 0.90 ? $euros + 0.90 : $euros + 1.90;
@@ -68,14 +69,16 @@ final class OfferText
     }
 
     /**
-     * The facts as text: euro with a comma, the profit what is left of the price after the board and the packing.
+     * The facts as text: euro with a comma, the profit what is left of the price after the board, the packing and the
+     * consumables (Stefan 06.12.: solder, flux, power … flat per solder joint; none for a bought item, so its line drops out).
      *
      * @return array<string, string>
      */
-    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing): array
+    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = ''): array
     {
         $euro   = static fn (?float $v): string => $v === null ? '' : number_format($v, 2, ',', '.') . ' €';
-        $profit = $price !== null && $material !== null ? $price - $material - ($packing ?? 0.0) : null;
+        $use    = $consumables !== null && $consumables > 0 ? $consumables : null;
+        $profit = $price !== null && $material !== null ? $price - $material - ($packing ?? 0.0) - ($use ?? 0.0) : null;
 
         return [
             'titel'        => $title,
@@ -87,6 +90,8 @@ final class OfferText
             'porto'        => $euro($postage),
             'material'     => $euro($material),
             'verpackung'   => $euro($packing),
+            'verbrauch'    => $euro($use),
+            'verbrauch_inhalt' => $use === null ? '' : trim($contents),
             'gewinn'       => $euro($profit),
         ];
     }
@@ -126,7 +131,7 @@ final class OfferText
             ['Zustand', 'Ich habe die Platine selbst aufgebaut, sie funktioniert.'],
             ['Lieferumfang', "**Lieferumfang:** 1 × {titel}.\nIm Paket liegt ein Zettel mit QR-Code zur Bauanleitung."],
             ['Fundstelle', "**Wo finde ich mehr?** Das Projekt heißt «{projekt}».\nAuf GitHub heißt es «{github}».\nMeine Bauanleitung mit Bildern findest du mit der Suche nach «{projekt}» und «Stefan's WebBlog»."],
-            ['Kosten', "**Was kostet was? Ehrlich aufgeschlüsselt:**\n- Material (anteilig inkl. Versand und Zoll): {material}\n- Verpackung und Beileger: ca. {verpackung}\n- Mein Gewinn: ca. {gewinn}\n- Versand zu dir: {porto} (reine Portokosten)"],
+            ['Kosten', "**Was kostet was? Ehrlich aufgeschlüsselt:**\n- Material (anteilig inkl. Versand und Zoll): {material}\n- Verpackung und Beileger: ca. {verpackung}\n- Verbrauchsmaterial ({verbrauch_inhalt}), pauschal je Lötstelle: ca. {verbrauch}\n- Mein Gewinn: ca. {gewinn}\n- Versand zu dir: {porto} (reine Portokosten)"],
             ['Bastelprojekt', '**Bastelprojekt, kein fertiges Produkt.** Du brauchst einen Lötkolben und etwas Erfahrung. Wenn du dir unsicher bist, lieber nicht bieten – wer sich vorher kurz einliest, schafft das aber gut.'],
             ['Versand', '**Versand:** Bei mehreren Artikeln fasse ich den Versand zusammen.'],
             ['Schluss', "Privatverkauf, keine Garantie oder Rücknahme. Gibt es ein Problem, schreib mir einfach – ich helfe gern.\n\nViel Spaß beim Basteln!"],

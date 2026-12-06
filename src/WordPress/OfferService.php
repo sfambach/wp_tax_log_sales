@@ -28,6 +28,9 @@ final class OfferService
 
     /** The defaults of a new offer: postage of a board with tracking (D-984) and his packing estimate (2026-12-04). */
     public const DEFAULTS = 'taxmod_sales_offer_defaults';
+    /** D-1425: the frozen calculation of a built board at the stock; Fertigung: what the consumables cover (Stefan 06.12.). */
+    private const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
+    private const CONSUMABLES = 'taxmod_manufacturing_consumables';
     private const POSTAGE = 2.90;
     private const PACKING = 0.15;
     private const MARKUP = 1.00;
@@ -189,7 +192,7 @@ final class OfferService
         $title  = (string) ($this->valuesOf([$material])[$material][$s->field('label')][0] ?? '');
         $count  = $this->inStock($material);
         $d      = self::defaults();
-        $price  = OfferText::suggestedPrice($this->unitCost($material), $d['packing'], $d['markup']);
+        $price  = OfferText::suggestedPrice($this->unitCost($material), $d['packing'], $d['markup'], $this->consumables($material) ?? 0.0);
         $text   = $this->compose($material, $title, $count, $price, $d['postage']);
 
         $id = 0;
@@ -393,7 +396,25 @@ final class OfferService
     {
         [$description, $project, $repository] = $this->origin($material);
 
-        return OfferText::compose($this->blocks(), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing']));
+        return OfferText::compose($this->blocks(), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
+            $this->consumables($material), self::consumablesContents()));
+    }
+
+    /** Stefan 06.12.: the stock's frozen calculation of a built board (D-1425) — its flat consumables per piece; null: none. */
+    private function consumables(int $material): ?float
+    {
+        $answer = has_filter(self::COST_BREAKDOWN) ? apply_filters(self::COST_BREAKDOWN, null, ['thing' => $material]) : null;
+        $amount = is_array($answer) ? ($answer['consumables']['amount'] ?? null) : null;
+
+        return is_numeric($amount) && (float) $amount > 0 ? (float) $amount : null;
+    }
+
+    /** What the consumables cover, as kept in Fertigung › Produktion; '' without the production module. */
+    private static function consumablesContents(): string
+    {
+        $answer = has_filter(self::CONSUMABLES) ? apply_filters(self::CONSUMABLES, null) : null;
+
+        return is_array($answer) && is_string($answer['contents'] ?? null) ? $answer['contents'] : '';
     }
 
     /**
