@@ -624,8 +624,15 @@ final class SalesService
             ...array_map(static fn (PackingLine $line): int => $line->material, $sale->packing)])));
         $plan      = BookingPlan::of($sale, self::lotList($this->stock(self::LOTS_OF, ['materials' => $materials])));
         $relation  = $this->roles()->field('item_lot');
+        // Shop S2 / D-1720: the offer it came through, so the stock takes the piece from that offer's contingent in the same act.
+        try {
+            $offer = (new OfferService())->offerOfSale($sale);
+        } catch (SalesError $error) {
+            error_log('Taxmod Sales: offer of sale ' . $sale->number . ' not found: ' . $error->getMessage());
+            $offer = 0;
+        }
 
-        $answer = ModelDoor::inAct(function () use ($sale, $plan, $relation): int {
+        $answer = ModelDoor::inAct(function () use ($sale, $plan, $relation, $offer): int {
             foreach ($plan as $i => $line) {
                 if ($line['lot'] === null) {
                     $plan[$i]['lot'] = (int) $this->stock(self::BOOK_BACKFILL, [
@@ -635,7 +642,7 @@ final class SalesService
                 }
             }
 
-            $issue = (int) $this->stock(self::BOOK_SALE, [
+            $issue = (int) $this->stock(self::BOOK_SALE, array_filter(['offer' => $offer]) + [
                 'sale'  => $sale->id,
                 'lines' => self::issueLines($plan),
                 'date'  => $sale->day(),
@@ -650,6 +657,32 @@ final class SalesService
         $this->sales = null;
 
         return $answer['result'];
+    }
+
+    /**
+     * Pieces of each material in sales not yet booked (Shop S2): a sale that came in on one channel takes its piece before the
+     * booking, so the other channels' offers drop at once (Mehrfachangebot).
+     *
+     * @param list<int> $materials
+     * @return array<int, float> material → pieces
+     */
+    public function openQuantities(array $materials): array
+    {
+        $out = [];
+
+        if ($this->missingRoles() !== []) {
+            return $out;
+        }
+
+        foreach ($this->sales() as $sale) {
+            foreach ($sale->items as $item) {
+                if ($item->material !== null && ! $item->isBooked() && in_array($item->material, $materials, true)) {
+                    $out[$item->material] = ($out[$item->material] ?? 0.0) + $item->count;
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**

@@ -29,7 +29,7 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
   the published posts («Beiträge») of the revision its material was built from, else of the board, else of the project (an old
   sale without a material: the project it names). A fixed number of reads; only published posts of this site. The eBay insert
   prints a QR code for each. Roles (optional): `assembled_revision`, `bare_board_revision`, `board_revisions`, `project_boards`
-  (set by the manufacturing), `item_project`, `posts`, `post_address` (bundled in `roles-live.json`).
+  (set by the manufacturing), `item_project`, `posts`, `post_address`, `offer_channel` (bundled in `roles-live.json`).
 
 - **Angebote (INF-074, D-976, D-977)**: Warenausgang › Angebote. «Anlegen und füllen» makes an offer for a material: its name as
   title, what lies in stock as quantity, the default postage, and the text from the standard texts («Angebotsbausteine», one
@@ -44,6 +44,24 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
   Roles (optional until the model change is in): nodes `offer`, `offer_block`; fields `offer_material`, `offer_count`,
   `offer_price`, `offer_postage`, `offer_text`, `offer_ebay_offer`, `offer_listing`, `block_text`; optional `offer_category`,
   `block_position`, `project_repository`.
+
+- **Kanäle (Shop S2)**: an offer's channel is a strategy (`TaxmodSales\Core\Channel\Channel`). The offer names it in its
+  field «Kanal» (role `offer_channel`, a company like at the sale, D-1487; none = eBay); the company's name picks the channel.
+  - Channel plugins register in `taxmod_sales_channels`: a `Channel` object, or an array `['label' => 'eBay', 'prefix' =>
+    'taxmod_ebay_listing_', 'address' => 'https://www.ebay.de/itm/%s']` — then the plugin answers the filters
+    `<prefix>ready|check|prepare|publish|quantity|end|delete` and needs no class of this module. Until the eBay module
+    registers itself, its listing filters are taken as the channel «ebay».
+  - Channels without an interface (default AmiBay, Kleinanzeigen; named in the offers' defaults): «Vorbereiten» gives the text
+    as BBCode and the task «einstellen»; he posts it, enters where, «Eingestellt»; when nothing is left the task «entfernen»
+    shows, «Entfernt» ends it here. The tasks stand above the list.
+  - **Mengenabgleich**: every prepared or listed offer shows what its contingent (its open reservation at the stock, subject =
+    the offer, `taxmod_stock_reservations_of`) or the free stock allows; offers without a contingent share what is free and
+    reserved for nobody (Mehrfachangebot). Free = stock (`taxmod_stock_reserved_of`, else the lots) less sales not yet booked.
+    An offer with nothing left ends at a channel with an interface and gets the task «entfernen» by hand. Runs with the button
+    «Mengen abgleichen» and at most every 15 minutes while the offers' page is drawn.
+  - **Versandstaffel**: the offers' postage is the first article; each further article and the cap are kept with the defaults
+    (2,90 € / +0,30 € / max. 5,90 €). Other modules read it through `taxmod_sales_postage_scale` (the eBay module sets it as its
+    combined shipping).
 
 Concept and decisions: [`docs/pakete/verkauf/konzept.md`](https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/verkauf/konzept.md),
 D-1260 in the modeller's decision log.
@@ -67,7 +85,7 @@ D-1260 in the modeller's decision log.
 
 ## Not yet built
 
-- The shipment record, the eBay shipping page moving here, stock leaving at «Übergeben» (D-1528 stages 2–4); returns, payment; offers on channels other than eBay.
+- The shipment record, the eBay shipping page moving here, stock leaving at «Übergeben» (D-1528 stages 2–4); returns, payment.
 - A sale entered by hand.
 
 ## Authors

@@ -6,18 +6,22 @@ use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
 use Taxmod\WordPress\Admin\ListPage;
+use TaxmodSales\Core\Channel\Channel;
 use TaxmodSales\Core\Offer;
 use TaxmodSales\Core\Offers;
 use TaxmodSales\Core\OfferText;
 use TaxmodSales\Core\SalesError;
+use TaxmodSales\WordPress\Channel\Channels;
 use TaxmodSales\WordPress\OfferService;
 use TaxmodSales\WordPress\Plugin;
 use TaxmodSales\WordPress\SalesRights;
 
 /**
  * Logistik › Warenausgang › Angebote (INF-074, D-976, D-977): an offer is created for a material and filled from his standard
- * texts; then «Vorbereiten» puts it at eBay unpublished, «Einstellen» lists it after a question with price and quantity (D-978),
- * «Beenden» and «Zurücknehmen» take each step back (D-1611). Drawn as the standard page (S6).
+ * texts; then «Vorbereiten» puts it at its channel unpublished, «Einstellen» lists it after a question with price and quantity
+ * (D-978), «Beenden» and «Zurücknehmen» take each step back (D-1611). Shop S2: the channel is the offer's field «Kanal»
+ * (none = eBay); a channel without an interface gives the text as BBCode and the tasks «einstellen»/«entfernen»; «Mengen
+ * abgleichen» sets every channel's quantity from stock and contingents. Drawn as the standard page (S6).
  */
 final class OffersPage
 {
@@ -32,9 +36,11 @@ final class OffersPage
     private const NONCE = 'taxmod_offers';
     private const FORM = 'taxmod-offers-bulk';
     private const ALL = 'all';
+    /** D-1723: the materials «Bereit für den Shop» — ready stock, no offer yet. */
+    private const READY = 'ready';
 
-    /** Why eBay cannot list now, '' when it can; read once per page. */
-    private ?string $notReady = null;
+    /** Why a channel cannot list now, '' when it can; read once per channel and page. @var array<string, string> */
+    private array $notReady = [];
 
     public function __construct(private readonly OfferService $service = new OfferService())
     {
@@ -43,7 +49,7 @@ final class OffersPage
     public function render(): string
     {
         $screen  = __('Angebote', 'taxmod-sales');
-        $hint    = __('Ein Angebot ist ein Material zu einem Preis bei eBay. «Anlegen» füllt Titel, Anzahl aus dem Bestand, Porto und den Text aus den Angebotsbausteinen; den Text kannst du danach ändern. «Vorbereiten» legt es bei eBay unveröffentlicht an, erst «Einstellen» stellt es online (D-977).', 'taxmod-sales');
+        $hint    = __('Ein Angebot ist ein Material zu einem Preis auf einem Kanal (Feld «Kanal», leer = eBay). «Anlegen» füllt Titel, Anzahl aus dem Bestand, Porto und den Text aus den Angebotsbausteinen; den Text kannst du danach ändern. «Vorbereiten» legt es beim Kanal unveröffentlicht an, erst «Einstellen» stellt es online (D-977). Kanäle ohne Schnittstelle (z. B. AmiBay) geben den Text als BBCode und Aufgaben «einstellen»/«entfernen». Die Anzahl folgt Bestand und Kontingent (Reservierung je Angebot); ist nichts mehr da, endet das Angebot.', 'taxmod-sales');
         $page    = static fn (array $sections, array $tiles = [], string $tabs = ''): string => ListPage::page($screen, $tiles, $sections, Plugin::VERSION, hint: $hint, tabs: $tabs);
         $missing = $this->service->missing();
 
@@ -59,7 +65,9 @@ final class OffersPage
                 return $page([['html' => self::message() . $this->editor($this->service->offer($edit))]]);
             }
 
+            $this->service->reconcileSometimes();
             $offers = $this->service->offers();
+            $tasks  = $this->service->tasks();
         } catch (SalesError $error) {
             return $page([['html' => '<div class="notice notice-error inline"><p>' . esc_html($error->getMessage()) . '</p></div>']]);
         }
@@ -71,13 +79,16 @@ final class OffersPage
         $tabs   = ListPage::steps($steps, $tab, fn (string $slug): string => self::url(['tab' => $slug]), [], [self::ALL, __('Alle', 'taxmod-sales'), count($offers)]);
         $tiles  = array_map(fn (string $state): Tile => new Tile($names[$state], self::url(['tab' => $state]), (string) $counts[$state], [],
             $counts[$state] === 0 ? TileTone::Empty : TileTone::Normal), Offer::STATES);
+        [$ready, $readyNames] = $this->service->readyForShop($offers);
+        $tiles[] = new Tile(__('Bereit für den Shop', 'taxmod-sales'), self::url(['tab' => self::READY]), (string) count($ready), [], $ready === [] ? TileTone::Empty : TileTone::Normal);
         $shown  = array_values(array_filter($offers, static fn (Offer $o): bool => $tab === self::ALL || $o->state() === $tab));
 
-        return $page([
+        return $page(array_values(array_filter([
             ['html' => self::message() . $this->channelNotice() . $this->blocksNotice() . $this->createForm()],
-            ['html' => $this->list($shown, $tab)],
+            $tasks === [] ? null : ['title' => sprintf(__('Aufgaben (%d)', 'taxmod-sales'), count($tasks)), 'html' => $this->taskList($tasks)],
+            ['html' => $tab === self::READY ? $this->readyList($ready, $readyNames) : $this->list($shown, $tab)],
             ['title' => __('Vorgaben für neue Angebote', 'taxmod-sales'), 'html' => $this->defaultsForm()],
-        ], $tiles, $tabs);
+        ])), $tiles, $tabs);
     }
 
     /** admin-post: capability → nonce → validate → act → back (CD-5, D-1254). */
@@ -118,7 +129,8 @@ final class OffersPage
                     'save'     => $this->then(fn () => $this->service->save($id, is_array($_POST['offer_fields'] ?? null) ? wp_unslash($_POST['offer_fields']) : []), $here('saved', $id)),
                     'refill'   => $this->then(fn () => $this->service->refill($id), $here('refilled', $id)),
                     'prepare'  => $this->then(fn () => $this->service->prepare($id), $here('prepared', 0, 1)),
-                    'publish'  => $here('published', 0, (int) ($this->service->publish($id) !== '')),
+                    'publish'  => $here('published', 0, (int) ($this->service->publish($id, sanitize_text_field(wp_unslash((string) ($_POST['entered'] ?? '')))) !== '')),
+                    'reconcile' => $this->reconciled($here),
                     'end'      => $this->then(fn () => $this->service->end($id), $here('ended', 0, 1)),
                     'withdraw' => $this->then(fn () => $this->service->withdraw($id), $here('withdrawn')),
                     'remove'   => $this->then(fn () => $this->service->remove($id), $here('removed')),
@@ -139,14 +151,32 @@ final class OffersPage
 
     private function saveDefaults(\Closure $here): string
     {
+        // TRIM (02.12.): numbers trimmed, protected spaces too — DecimalText::typed does it.
         $number = static fn (string $key): float => (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) ($_POST[$key] ?? '')) ?? 0);
-        OfferService::saveDefaults($number('postage'), $number('packing'), $number('markup'));
+        OfferService::saveDefaults($number('postage'), $number('packing'), $number('markup'), $number('postage_step'), $number('postage_cap'));
+        Channels::saveManualNames(preg_split('~\s*[,;\n]\s*~', wp_unslash((string) ($_POST['manual_channels'] ?? ''))) ?: []);
 
         return $here('defaults');
     }
 
+    private function reconciled(\Closure $here): string
+    {
+        $result = $this->service->reconcile();
+
+        if ($result['failed'] !== []) {
+            ListPage::fail(sprintf(__('Abgleich unvollständig: %s', 'taxmod-sales'), implode(' · ', $result['failed'])));
+        }
+
+        return $here('reconciled', 0, $result['changed'] + $result['ended']);
+    }
+
     private function chosenMaterial(): int
     {
+        // D-1723: «Angebot anlegen» in the list «Bereit für den Shop» names its material directly.
+        if (absint($_POST['material'] ?? 0) > 0) {
+            return absint($_POST['material']);
+        }
+
         $field = $this->service->roles()->field('offer_material');
 
         try {
@@ -167,7 +197,35 @@ final class OffersPage
         return '<form method="post" id="' . esc_attr($form) . '" class="taxmod-offers-new" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'create'])
             . '<h3>' . esc_html__('Neues Angebot', 'taxmod-sales') . '</h3>' . $pick . ' '
-            . ListPage::button(__('Anlegen und füllen', 'taxmod-sales'), '', true, '', '', '', [], ListPage::ICON_NEW) . '</form>';
+            . ListPage::button(__('Anlegen und füllen', 'taxmod-sales'), '', true, '', '', '', [], ListPage::ICON_NEW) . '</form> '
+            . $this->postButton(['do' => 'reconcile'], __('Mengen abgleichen', 'taxmod-sales'), __('Bei allen vorbereiteten und eingestellten Angeboten die Anzahl aus Bestand und Kontingent setzen? Was nichts mehr hat, wird beendet bzw. bekommt die Aufgabe «entfernen».', 'taxmod-sales'), 'update');
+    }
+
+    /**
+     * D-1723: the materials with stock «verkaufsbereit» (sales box or reserved for an offer) without an offer — each with
+     * «Angebot anlegen». Freigabe and its way back are the stock's: move into or out of a sales box, reserve or Storno.
+     *
+     * @param array<int, float>  $ready material → pieces
+     * @param array<int, string> $names material → label
+     */
+    private function readyList(array $ready, array $names): string
+    {
+        $rows = '';
+
+        foreach ($ready as $material => $pieces) {
+            $rows .= '<tr><td><a href="' . esc_url(self::materialUrl($material)) . '">' . esc_html($names[$material] ?? '#' . $material) . '</a></td>'
+                . '<td>' . esc_html(ListPage::number($pieces, 0)) . '</td>'
+                . '<td class="taxmod-acts">' . $this->postButton(['do' => 'create', 'material' => $material], __('Angebot anlegen', 'taxmod-sales'), __('Für dieses Material ein Angebot anlegen und füllen?', 'taxmod-sales'), ListPage::ICON_NEW, true) . '</td></tr>';
+        }
+
+        if ($rows === '') {
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="3">' . esc_html__('Nichts verkaufsbereit ohne Angebot. Verkaufsbereit wird Bestand in einer Verkaufsbox oder für ein Angebot reserviert.', 'taxmod-sales') . '</td></tr>';
+        }
+
+        return ListPage::table([
+            [__('Material', 'taxmod-sales')],
+            [__('Verkaufsbereit', 'taxmod-sales'), '12%'],
+        ], $rows, '', false, '9em');
     }
 
     private function blocksNotice(): string
@@ -213,7 +271,12 @@ final class OffersPage
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'defaults'])
             . '<p><label>' . esc_html__('Porto (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'postage', self::amount($d['postage'])) . '</label> '
             . '<label>' . esc_html__('Verpackung und Beileger je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'packing', self::amount($d['packing'])) . '</label> '
-            . '<label>' . esc_html__('Aufschlag je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'markup', self::amount($d['markup'])) . '</label> '
+            . '<label>' . esc_html__('Aufschlag je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'markup', self::amount($d['markup'])) . '</label></p>'
+            . '<p>' . esc_html__('Versandstaffel: das Porto oben gilt für den ersten Artikel.', 'taxmod-sales') . ' '
+            . '<label>' . esc_html__('je weiterer Artikel (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'postage_step', self::amount($d['postage_step'])) . '</label> '
+            . '<label>' . esc_html__('höchstens (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'postage_cap', self::amount($d['postage_cap'])) . '</label></p>'
+            . '<p><label>' . esc_html__('Kanäle ohne Schnittstelle (Komma getrennt; Name wie die Firma am Angebot)', 'taxmod-sales') . ' '
+            . ListPage::field(InputKind::Line, 'manual_channels', implode(', ', Channels::manualNames())) . '</label> '
             . ListPage::button(__('Speichern', 'taxmod-sales')) . '</p></form>';
     }
 
@@ -235,24 +298,26 @@ final class OffersPage
 
         foreach ($shown as $offer) {
             $material = $offer->material === null ? '—' : '<a href="' . esc_url(self::materialUrl($offer->material)) . '">' . esc_html($labels[$offer->material] ?? '#' . $offer->material) . '</a>';
-            $ebay     = $offer->listing === '' ? '' : ' <a href="' . esc_url($offer->listingAddress()) . '" target="_blank" rel="noopener">' . esc_html($offer->listing) . '</a>';
+            $channel  = $this->channel($offer);
 
             $rows .= ListPage::row(self::FORM, (string) $offer->id, [
                 '<a href="' . esc_url(self::url(['offer' => $offer->id])) . '">' . esc_html($offer->title !== '' ? $offer->title : '#' . $offer->id) . '</a>',
+                esc_html($channel?->label() ?? '?'),
                 $material,
                 esc_html(ListPage::number($offer->count, 0)),
                 $offer->price === null ? '—' : esc_html(ListPage::money($offer->price)),
                 $offer->postage === null ? '—' : esc_html(ListPage::money($offer->postage)),
-                esc_html($names[$offer->state()]) . $ebay,
+                esc_html($names[$offer->state()]) . $this->listingLink($offer, $channel),
             ], $this->buttons($offer, $tab), '');
         }
 
         if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="8">' . esc_html__('Keine Angebote.', 'taxmod-sales') . '</td></tr>';
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="9">' . esc_html__('Keine Angebote.', 'taxmod-sales') . '</td></tr>';
         }
 
         return $html . ListPage::table([
             [__('Titel', 'taxmod-sales')],
+            [__('Kanal', 'taxmod-sales'), '9%'],
             [__('Material', 'taxmod-sales'), '18%'],
             [__('Anzahl', 'taxmod-sales'), '7%'],
             [__('Preis', 'taxmod-sales'), '9%'],
@@ -264,27 +329,106 @@ final class OffersPage
     /** The main step of a row is the blue button (UI 03.12.); its way back beside it (D-1611). */
     private function buttons(Offer $offer, string $tab): string
     {
-        $f = ['offer' => $offer->id, 'tab' => $tab];
-        // Grey with the reason as tooltip while eBay cannot list (not connected, keys missing), UI 03.12.
-        $no = $this->notReady ??= $this->service->channelNotReady();
+        $f       = ['offer' => $offer->id, 'tab' => $tab];
+        $channel = $this->channel($offer);
+
+        if ($channel === null) {
+            return ListPage::iconButton('warning', __('Kanal unbekannt', 'taxmod-sales'), disabled: __('Zu der Firma im Feld «Kanal» ist kein Kanal aktiv.', 'taxmod-sales'));
+        }
+
+        $at = $channel->label();
+        // Grey with the reason as tooltip while the channel cannot list (not connected, keys missing), UI 03.12.
+        $no = $this->notReady[$channel->key()] ??= $channel->notReady();
+
+        if (! $channel->automatic()) {
+            return match ($offer->state()) {
+                Offer::DRAFT => $this->postButton($f + ['do' => 'prepare'], sprintf(__('Für %s vorbereiten', 'taxmod-sales'), $at), sprintf(__('Text für %s erzeugen und Aufgabe «einstellen» anlegen?', 'taxmod-sales'), $at), 'cloud-upload', true)
+                    . $this->postButton($f + ['do' => 'remove'], __('Angebot löschen', 'taxmod-sales'), sprintf(__('Angebot «%s» löschen?', 'taxmod-sales'), $offer->title), ListPage::ICON_DELETE),
+                Offer::PREPARED => $this->enteredForm($offer, $tab, $at)
+                    . $this->postButton($f + ['do' => 'withdraw'], __('Zurück zu Entwurf', 'taxmod-sales'), __('Die Aufgabe «einstellen» zurücknehmen? Das Angebot wird wieder Entwurf.', 'taxmod-sales'), ListPage::ICON_UNDO),
+                Offer::LISTED => $this->postButton($f + ['do' => 'end'], sprintf(__('Bei %s entfernt', 'taxmod-sales'), $at), sprintf(__('Hast du das Angebot bei %s entfernt? Es bleibt vorbereitet und kann wieder eingestellt werden.', 'taxmod-sales'), $at), ListPage::ICON_UNDO, $offer->count < 1),
+                default => '',
+            };
+        }
 
         return match ($offer->state()) {
-            Offer::DRAFT => $this->postButton($f + ['do' => 'prepare'], __('Bei eBay vorbereiten', 'taxmod-sales'), sprintf(__('«%s» bei eBay unveröffentlicht anlegen?', 'taxmod-sales'), $offer->title), 'cloud-upload', true, disabled: $no)
+            Offer::DRAFT => $this->postButton($f + ['do' => 'prepare'], sprintf(__('Bei %s vorbereiten', 'taxmod-sales'), $at), sprintf(__('«%1$s» bei %2$s unveröffentlicht anlegen?', 'taxmod-sales'), $offer->title, $at), 'cloud-upload', true, disabled: $no)
                 . $this->postButton($f + ['do' => 'remove'], __('Angebot löschen', 'taxmod-sales'), sprintf(__('Angebot «%s» löschen?', 'taxmod-sales'), $offer->title), ListPage::ICON_DELETE),
-            Offer::PREPARED => $this->postButton($f + ['do' => 'publish'], __('Bei eBay einstellen', 'taxmod-sales'), self::publishQuestion($offer), 'megaphone', true, disabled: $no)
-                . $this->postButton($f + ['do' => 'prepare'], __('Bei eBay aktualisieren', 'taxmod-sales'), __('Angebot bei eBay mit dem aktuellen Stand überschreiben?', 'taxmod-sales'), 'update', disabled: $no)
-                . $this->postButton($f + ['do' => 'withdraw'], __('Bei eBay zurücknehmen', 'taxmod-sales'), __('Das vorbereitete Angebot bei eBay löschen? Hier bleibt es als Entwurf.', 'taxmod-sales'), ListPage::ICON_UNDO, disabled: $no),
-            Offer::LISTED => $this->postButton($f + ['do' => 'prepare'], __('Bei eBay aktualisieren', 'taxmod-sales'), __('Das laufende Angebot bei eBay mit Text, Preis und Anzahl von hier überschreiben?', 'taxmod-sales'), 'update', true, disabled: $no)
-                . $this->postButton($f + ['do' => 'end'], __('Angebot beenden', 'taxmod-sales'), __('Das Angebot bei eBay beenden? Es bleibt vorbereitet und kann wieder eingestellt werden.', 'taxmod-sales'), ListPage::ICON_UNDO, disabled: $no),
+            Offer::PREPARED => $this->postButton($f + ['do' => 'publish'], sprintf(__('Bei %s einstellen', 'taxmod-sales'), $at), self::publishQuestion($offer, $at), 'megaphone', true, disabled: $no)
+                . $this->postButton($f + ['do' => 'prepare'], sprintf(__('Bei %s aktualisieren', 'taxmod-sales'), $at), sprintf(__('Angebot bei %s mit dem aktuellen Stand überschreiben?', 'taxmod-sales'), $at), 'update', disabled: $no)
+                . $this->postButton($f + ['do' => 'withdraw'], sprintf(__('Bei %s zurücknehmen', 'taxmod-sales'), $at), sprintf(__('Das vorbereitete Angebot bei %s löschen? Hier bleibt es als Entwurf.', 'taxmod-sales'), $at), ListPage::ICON_UNDO, disabled: $no),
+            Offer::LISTED => $this->postButton($f + ['do' => 'prepare'], sprintf(__('Bei %s aktualisieren', 'taxmod-sales'), $at), sprintf(__('Das laufende Angebot bei %s mit Text, Preis und Anzahl von hier überschreiben?', 'taxmod-sales'), $at), 'update', true, disabled: $no)
+                . $this->postButton($f + ['do' => 'end'], __('Angebot beenden', 'taxmod-sales'), sprintf(__('Das Angebot bei %s beenden? Es bleibt vorbereitet und kann wieder eingestellt werden.', 'taxmod-sales'), $at), ListPage::ICON_UNDO, disabled: $no),
             default => '',
         };
     }
 
-    /** D-978: the question before listing names price, postage and quantity. */
-    private static function publishQuestion(Offer $offer): string
+    /** By hand: where he posted it (address or number), then «Eingestellt». */
+    private function enteredForm(Offer $offer, string $tab, string $at): string
     {
-        /* translators: 1: title, 2: quantity, 3: price, 4: postage */
-        return sprintf(__('«%1$s» jetzt bei eBay einstellen? %2$s Stück zu %3$s, Versand %4$s.', 'taxmod-sales'), $offer->title, ListPage::number($offer->count, 0),
+        return '<form method="post" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '">'
+            . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'publish', 'offer' => $offer->id, 'tab' => $tab])
+            . ListPage::field(InputKind::Line, 'entered', '', ['placeholder' => sprintf(__('Adresse oder Nummer bei %s', 'taxmod-sales'), $at), 'required' => 'required'])
+            . ListPage::iconButton('yes', sprintf(__('Bei %s eingestellt', 'taxmod-sales'), $at), primary: true) . '</form>';
+    }
+
+    /**
+     * The tasks of the channels without an interface (Shop S2): post the text, or take a sold-out offer down.
+     *
+     * @param list<array{offer: Offer, channel: Channel, task: string}> $tasks
+     */
+    private function taskList(array $tasks): string
+    {
+        $out = '';
+
+        foreach ($tasks as ['offer' => $offer, 'channel' => $channel, 'task' => $task]) {
+            $title = '<a href="' . esc_url(self::url(['offer' => $offer->id])) . '">' . esc_html($offer->title) . '</a>';
+
+            if ($task === 'post') {
+                $out .= '<div class="taxmod-offer-task"><p><strong>' . esc_html(sprintf(__('Bei %s einstellen', 'taxmod-sales'), $channel->label())) . ':</strong> ' . $title
+                    . ' · ' . esc_html(sprintf(__('%1$s Stück zu %2$s, Versand %3$s', 'taxmod-sales'), ListPage::number($offer->count, 0), ListPage::money((float) $offer->price), $offer->postage === null ? '—' : ListPage::money($offer->postage))) . '</p>'
+                    . self::copyBox($channel->text($offer->text)) . '<p>' . $this->buttons($offer, '') . '</p></div>';
+            } else {
+                $out .= '<div class="taxmod-offer-task"><p><strong>' . esc_html(sprintf(__('Bei %s entfernen', 'taxmod-sales'), $channel->label())) . ':</strong> ' . $title
+                    . $this->listingLink($offer, $channel) . ' · ' . esc_html__('nichts mehr frei (verkauft oder anderswo reserviert)', 'taxmod-sales') . '</p>'
+                    . '<p>' . $this->buttons($offer, '') . '</p></div>';
+            }
+        }
+
+        return $out;
+    }
+
+    /** The finished text to copy into a forum or a classified ad. */
+    private static function copyBox(string $text): string
+    {
+        return ListPage::field(InputKind::Code, 'taxmod_offer_bbcode', $text, ['rows' => '8', 'label' => __('Text zum Kopieren', 'taxmod-sales')]);
+    }
+
+    private function channel(Offer $offer): ?Channel
+    {
+        try {
+            return $this->service->channelOf($offer);
+        } catch (SalesError) {
+            return null;
+        }
+    }
+
+    private function listingLink(Offer $offer, ?Channel $channel): string
+    {
+        if ($offer->listing === '') {
+            return '';
+        }
+
+        $address = $channel?->listingAddress($offer->listing) ?? '';
+
+        return $address === '' ? ' ' . esc_html($offer->listing) : ' <a href="' . esc_url($address) . '" target="_blank" rel="noopener">' . esc_html($offer->listing) . '</a>';
+    }
+
+    /** D-978: the question before listing names price, postage and quantity. */
+    private static function publishQuestion(Offer $offer, string $at): string
+    {
+        /* translators: 1: title, 2: channel, 3: quantity, 4: price, 5: postage */
+        return sprintf(__('«%1$s» jetzt bei %2$s einstellen? %3$s Stück zu %4$s, Versand %5$s.', 'taxmod-sales'), $offer->title, $at, ListPage::number($offer->count, 0),
             ListPage::money((float) $offer->price), $offer->postage === null ? '—' : ListPage::money($offer->postage));
     }
 
@@ -295,12 +439,15 @@ final class OffersPage
         $offending = $this->service->offending($offer);
         $missing   = $offer->missing();
         $names     = self::stateNames();
+        $channel   = $this->channel($offer);
+        $at        = $channel?->label() ?? '?';
+        $address   = $offer->listing === '' ? '' : ($channel?->listingAddress($offer->listing) ?? '');
 
         return '<p><a href="' . esc_url(self::url([])) . '">' . esc_html__('Zurück zu den Angeboten', 'taxmod-sales') . '</a> · '
-            . esc_html(sprintf(__('Stand: %s', 'taxmod-sales'), $names[$offer->state()]))
-            . ($offer->listing === '' ? '' : ' · <a href="' . esc_url($offer->listingAddress()) . '" target="_blank" rel="noopener">' . esc_html__('bei eBay ansehen', 'taxmod-sales') . '</a>') . '</p>'
-            . ($offending === [] ? '' : '<div class="notice notice-error inline"><p>' . esc_html__('eBay erlaubt keine Adressen im Angebot (D-1690):', 'taxmod-sales') . ' <code>' . esc_html(implode(', ', $offending)) . '</code></p></div>')
-            . ($missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Für eBay fehlt noch: %s', 'taxmod-sales'), implode(', ', array_map(self::missingName(...), $missing)))) . '</p></div>')
+            . esc_html(sprintf(__('Kanal: %1$s · Stand: %2$s', 'taxmod-sales'), $at, $names[$offer->state()]))
+            . ($address === '' ? '' : ' · <a href="' . esc_url($address) . '" target="_blank" rel="noopener">' . esc_html(sprintf(__('bei %s ansehen', 'taxmod-sales'), $at)) . '</a>') . '</p>'
+            . ($offending === [] ? '' : '<div class="notice notice-error inline"><p>' . esc_html(sprintf(__('%s erlaubt keine Adressen im Angebot (D-1690):', 'taxmod-sales'), $at)) . ' <code>' . esc_html(implode(', ', $offending)) . '</code></p></div>')
+            . ($missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Für %1$s fehlt noch: %2$s', 'taxmod-sales'), $at, implode(', ', array_map(self::missingName(...), $missing)))) . '</p></div>')
             . '<form method="post" id="' . esc_attr($form) . '" class="taxmod-offer-form" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'save', 'offer' => $offer->id, 'editing' => 1])
             . ListPage::form($this->service->controls($offer->id, $form))
@@ -308,7 +455,8 @@ final class OffersPage
             . '<p>' . $this->postButton(['do' => 'refill', 'offer' => $offer->id, 'editing' => 1], __('Text neu aus Bausteinen füllen', 'taxmod-sales'),
                 __('Den Text aus den Angebotsbausteinen neu füllen? Deine Änderungen am Text gehen dabei verloren.', 'taxmod-sales'), 'update')
             . ' ' . $this->buttons($offer, '') . '</p>'
-            . '<h3>' . esc_html__('Vorschau', 'taxmod-sales') . '</h3><div class="taxmod-offer-preview">' . self::preview($offer->text) . '</div>';
+            . '<h3>' . esc_html__('Vorschau', 'taxmod-sales') . '</h3><div class="taxmod-offer-preview">' . self::preview($offer->text) . '</div>'
+            . ($channel === null || $channel->automatic() ? '' : '<h3>' . esc_html(sprintf(__('Text für %s (BBCode)', 'taxmod-sales'), $at)) . '</h3>' . self::copyBox($channel->text($offer->text)));
     }
 
     /** The text as eBay will show it: paragraphs, **bold**, «- » lists — the same rules as the eBay module. */
@@ -362,10 +510,11 @@ final class OffersPage
     {
         return match ($error->reason) {
             'nothing_chosen'   => __('Kein Material gewählt.', 'taxmod-sales'),
-            'offer_incomplete' => sprintf(__('Für eBay fehlt noch: %s', 'taxmod-sales'), implode(', ', array_map(self::missingName(...), explode(', ', $error->detail)))),
+            'offer_incomplete' => sprintf(__('Für den Kanal fehlt noch: %s', 'taxmod-sales'), implode(', ', array_map(self::missingName(...), explode(', ', $error->detail)))),
             'offer_state'      => sprintf(__('Im Stand «%s» nicht möglich.', 'taxmod-sales'), self::stateNames()[$error->detail] ?? $error->detail),
             'no_offer_model'   => __('Das Modell der Angebote ist noch nicht eingespielt.', 'taxmod-sales'),
             'no_channel'       => __('Das eBay-Modul kann noch keine Angebote einstellen (wp_tax_api_ebay aktualisieren).', 'taxmod-sales'),
+            'unknown_channel'  => sprintf(__('Für «%s» ist kein Kanal aktiv: Plugin des Kanals aktivieren oder unter «Kanäle ohne Schnittstelle» eintragen.', 'taxmod-sales'), $error->detail),
             default            => $error->getMessage(),
         };
     }
@@ -391,10 +540,11 @@ final class OffersPage
             'defaults'  => __('Vorgaben gespeichert.', 'taxmod-sales'),
             'saved'     => __('Angebot gespeichert.', 'taxmod-sales'),
             'refilled'  => __('Text neu gefüllt.', 'taxmod-sales'),
-            'prepared'  => sprintf(_n('%d Angebot bei eBay vorbereitet.', '%d Angebote bei eBay vorbereitet.', $n, 'taxmod-sales'), $n),
-            'published' => __('Angebot bei eBay eingestellt.', 'taxmod-sales'),
+            'prepared'  => sprintf(_n('%d Angebot vorbereitet.', '%d Angebote vorbereitet.', $n, 'taxmod-sales'), $n),
+            'published' => __('Angebot eingestellt.', 'taxmod-sales'),
+            'reconciled' => sprintf(_n('Abgleich: %d Angebot angepasst.', 'Abgleich: %d Angebote angepasst.', $n, 'taxmod-sales'), $n),
             'ended'     => sprintf(_n('%d Angebot beendet.', '%d Angebote beendet.', $n, 'taxmod-sales'), $n),
-            'withdrawn' => __('Angebot bei eBay zurückgenommen.', 'taxmod-sales'),
+            'withdrawn' => __('Angebot zurückgenommen.', 'taxmod-sales'),
             'removed'   => __('Angebot gelöscht.', 'taxmod-sales'),
             default     => '',
         };
@@ -416,7 +566,7 @@ final class OffersPage
     {
         $tab = sanitize_key((string) ($_GET['tab'] ?? ''));
 
-        return in_array($tab, [...Offer::STATES, self::ALL], true) ? $tab : self::ALL;
+        return in_array($tab, [...Offer::STATES, self::ALL, self::READY], true) ? $tab : self::ALL;
     }
 
     /** A material opens in the logistics' material view (links rule 29.11./01.12.). */

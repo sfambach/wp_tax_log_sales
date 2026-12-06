@@ -3,7 +3,7 @@
 namespace TaxmodSales\Core;
 
 /**
- * One offer (INF-074, D-976 V3): a material offered at a price on a channel, today eBay. Its state follows from what eBay
+ * One offer (INF-074, D-976 V3): a material offered at a price on a channel (Shop S2: the field «Kanal», a company; none = eBay). Its state follows from what eBay
  * answered, so there is no field to keep in step: no eBay offer yet → Entwurf, an unpublished offer → Vorbereitet, a listing
  * → Eingestellt. Each step goes back (D-1611): Beenden → Vorbereitet, Zurücknehmen → Entwurf.
  */
@@ -27,6 +27,7 @@ final class Offer
         public readonly string $category,
         public readonly string $ebayOffer,
         public readonly string $listing,
+        public readonly ?int $company = null,
     ) {
     }
 
@@ -49,6 +50,12 @@ final class Offer
             $this->price === null || $this->price <= 0 ? 'price' : '',
             trim($this->text) === '' ? 'text' : '',
         ]));
+    }
+
+    /** Whether it runs or is made ready at its channel — what the quantity check (Shop S2) looks after. */
+    public function isOut(): bool
+    {
+        return $this->state() !== self::DRAFT;
     }
 
     /** eBay's address of the listing; a link from the logistics, never from the offer's text (D-1690). */
