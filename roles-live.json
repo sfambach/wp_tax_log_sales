@@ -1,6 +1,8 @@
 {
   "nodes": {
-    "packing_line": 149000111203
+    "packing_line": 149000111203,
+    "offer": 149000111754,
+    "offer_block": 149000111755
   },
   "fields": {
     "sale_packing": 149000110651,
@@ -11,6 +13,12 @@
     "post_address": 149000107928,
     "offer_text": 149000107372,
     "block_text": 149000107372,
-    "offer_channel": 149000111790
+    "offer_channel": 149000111790,
+    "offer_material": 149000111764,
+    "offer_count": 149000111765,
+    "offer_price": 149000111766,
+    "offer_postage": 149000111767,
+    "offer_ebay_offer": 149000111768,
+    "offer_listing": 149000111769
   }
 }

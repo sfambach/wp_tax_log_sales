@@ -88,14 +88,23 @@ final class OfferService
     /** The offer's channel: the company named at it, none = eBay (Shop S2). */
     public function channelOf(Offer $offer): Channel
     {
-        $name    = $offer->company === null ? '' : (string) ($this->valuesOf([$offer->company])[$offer->company][$this->roles()->field('label')][0] ?? '');
-        $channel = Channels::forCompany($name);
+        $name    = $offer->company === null ? '' : $this->companyName($offer);
+        $channel = $offer->company !== null && $name === '' ? null : Channels::forCompany($name);
 
         if ($channel === null) {
             throw SalesError::unknownChannel($name !== '' ? $name : '#' . (int) $offer->company);
         }
 
         return $channel;
+    }
+
+    /** The channel company's name as the modeller shows the offer's reference (companies carry it in «Name», not «label»). */
+    private function companyName(Offer $offer): string
+    {
+        $relation = (int) $this->roles()->field('offer_channel');
+        $words    = $this->ask(fn (): array => ModelDoor::shared()->fieldWords([$offer->id], [$relation]));
+
+        return trim((string) ($words[$relation][$offer->id] ?? ''));
     }
 
     /** '' when the offer's channel can take it now, else why not. */
