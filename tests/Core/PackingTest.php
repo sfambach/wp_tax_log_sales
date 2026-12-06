@@ -47,24 +47,25 @@ final class PackingTest extends TestCase
         self::assertSame([], Packing::suggest($sales, self::sale(4, 999, [])));
     }
 
-    /** Since D-1690 the file also brings the instruction roles the manufacturing does not set already. */
-    public function testTheBundledRolesAreTheDeclaredPackingRoles(): void
+    /** Since D-1690 the file also brings the instruction roles, since Shop S2 the offers' roles (live ids, Prüftor 06.12.). */
+    public function testTheBundledRolesAreDeclared(): void
     {
-        $bundled = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/roles-live.json'), true);
-        $instructions = ['item_project', 'posts', 'post_address'];
-        // INF-074: the offers' text is the inherited «Beschreibung», the same id on every site, so it is bundled too; the
-        // other offer roles come with the model change and are set as the module's structure option.
-        $offers = ['offer_text', 'block_text'];
-        self::assertSame([], array_diff($offers, \TaxmodSales\Core\Offers::ROLES['fields']));
-        $instructions = [...$instructions, ...$offers];
+        $bundled  = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/roles-live.json'), true);
+        $declared = [];
 
-        foreach (Sales::PACKING_ROLES as $group => $keys) {
-            self::assertSame($keys, array_values(array_diff(array_keys($bundled[$group]), $instructions)), $group);
+        foreach ([Sales::PACKING_ROLES, Sales::INSTRUCTION_ROLES, \TaxmodSales\Core\Offers::ROLES, \TaxmodSales\Core\Offers::OPTIONAL_ROLES] as $roles) {
+            foreach ($roles as $group => $keys) {
+                $declared[$group] = [...($declared[$group] ?? []), ...$keys];
+            }
         }
 
-        self::assertSame([], array_diff($instructions, Sales::INSTRUCTION_ROLES['fields'], $offers));
-        self::assertSame($instructions, array_values(array_intersect(array_keys($bundled['fields']), $instructions)));
-        self::assertSame([], array_values(array_diff(array_keys($bundled['fields']), Sales::PACKING_ROLES['fields'], $instructions)), 'nothing bundled that is not declared');
+        foreach ($bundled as $group => $ids) {
+            self::assertSame([], array_values(array_diff(array_keys($ids), $declared[$group] ?? [])), 'nothing bundled that is not declared: ' . $group);
+        }
+
+        foreach (Sales::PACKING_ROLES as $group => $keys) {
+            self::assertSame([], array_values(array_diff($keys, array_keys($bundled[$group]))), $group);
+        }
     }
 
     /** @param list<PackingLine> $packing */
