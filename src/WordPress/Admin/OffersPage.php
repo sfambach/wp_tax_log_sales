@@ -36,6 +36,8 @@ final class OffersPage
     private const NONCE = 'taxmod_offers';
     private const FORM = 'taxmod-offers-bulk';
     private const ALL = 'all';
+    /** D-1723: the materials «Bereit für den Shop» — ready stock, no offer yet. */
+    private const READY = 'ready';
 
     /** Why a channel cannot list now, '' when it can; read once per channel and page. @var array<string, string> */
     private array $notReady = [];
@@ -77,12 +79,14 @@ final class OffersPage
         $tabs   = ListPage::steps($steps, $tab, fn (string $slug): string => self::url(['tab' => $slug]), [], [self::ALL, __('Alle', 'taxmod-sales'), count($offers)]);
         $tiles  = array_map(fn (string $state): Tile => new Tile($names[$state], self::url(['tab' => $state]), (string) $counts[$state], [],
             $counts[$state] === 0 ? TileTone::Empty : TileTone::Normal), Offer::STATES);
+        [$ready, $readyNames] = $this->service->readyForShop($offers);
+        $tiles[] = new Tile(__('Bereit für den Shop', 'taxmod-sales'), self::url(['tab' => self::READY]), (string) count($ready), [], $ready === [] ? TileTone::Empty : TileTone::Normal);
         $shown  = array_values(array_filter($offers, static fn (Offer $o): bool => $tab === self::ALL || $o->state() === $tab));
 
         return $page(array_values(array_filter([
             ['html' => self::message() . $this->channelNotice() . $this->blocksNotice() . $this->createForm()],
             $tasks === [] ? null : ['title' => sprintf(__('Aufgaben (%d)', 'taxmod-sales'), count($tasks)), 'html' => $this->taskList($tasks)],
-            ['html' => $this->list($shown, $tab)],
+            ['html' => $tab === self::READY ? $this->readyList($ready, $readyNames) : $this->list($shown, $tab)],
             ['title' => __('Vorgaben für neue Angebote', 'taxmod-sales'), 'html' => $this->defaultsForm()],
         ])), $tiles, $tabs);
     }
@@ -168,6 +172,11 @@ final class OffersPage
 
     private function chosenMaterial(): int
     {
+        // D-1723: «Angebot anlegen» in the list «Bereit für den Shop» names its material directly.
+        if (absint($_POST['material'] ?? 0) > 0) {
+            return absint($_POST['material']);
+        }
+
         $field = $this->service->roles()->field('offer_material');
 
         try {
@@ -190,6 +199,33 @@ final class OffersPage
             . '<h3>' . esc_html__('Neues Angebot', 'taxmod-sales') . '</h3>' . $pick . ' '
             . ListPage::button(__('Anlegen und füllen', 'taxmod-sales'), '', true, '', '', '', [], ListPage::ICON_NEW) . '</form> '
             . $this->postButton(['do' => 'reconcile'], __('Mengen abgleichen', 'taxmod-sales'), __('Bei allen vorbereiteten und eingestellten Angeboten die Anzahl aus Bestand und Kontingent setzen? Was nichts mehr hat, wird beendet bzw. bekommt die Aufgabe «entfernen».', 'taxmod-sales'), 'update');
+    }
+
+    /**
+     * D-1723: the materials with stock «verkaufsbereit» (sales box or reserved for an offer) without an offer — each with
+     * «Angebot anlegen». Freigabe and its way back are the stock's: move into or out of a sales box, reserve or Storno.
+     *
+     * @param array<int, float>  $ready material → pieces
+     * @param array<int, string> $names material → label
+     */
+    private function readyList(array $ready, array $names): string
+    {
+        $rows = '';
+
+        foreach ($ready as $material => $pieces) {
+            $rows .= '<tr><td><a href="' . esc_url(self::materialUrl($material)) . '">' . esc_html($names[$material] ?? '#' . $material) . '</a></td>'
+                . '<td>' . esc_html(ListPage::number($pieces, 0)) . '</td>'
+                . '<td class="taxmod-acts">' . $this->postButton(['do' => 'create', 'material' => $material], __('Angebot anlegen', 'taxmod-sales'), __('Für dieses Material ein Angebot anlegen und füllen?', 'taxmod-sales'), ListPage::ICON_NEW, true) . '</td></tr>';
+        }
+
+        if ($rows === '') {
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="3">' . esc_html__('Nichts verkaufsbereit ohne Angebot. Verkaufsbereit wird Bestand in einer Verkaufsbox oder für ein Angebot reserviert.', 'taxmod-sales') . '</td></tr>';
+        }
+
+        return ListPage::table([
+            [__('Material', 'taxmod-sales')],
+            [__('Verkaufsbereit', 'taxmod-sales'), '12%'],
+        ], $rows, '', false, '9em');
     }
 
     private function blocksNotice(): string
@@ -530,7 +566,7 @@ final class OffersPage
     {
         $tab = sanitize_key((string) ($_GET['tab'] ?? ''));
 
-        return in_array($tab, [...Offer::STATES, self::ALL], true) ? $tab : self::ALL;
+        return in_array($tab, [...Offer::STATES, self::ALL, self::READY], true) ? $tab : self::ALL;
     }
 
     /** A material opens in the logistics' material view (links rule 29.11./01.12.). */

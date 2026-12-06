@@ -25,6 +25,9 @@ use TaxmodSales\WordPress\Channel\Channels;
  */
 final class OfferService
 {
+    /** D-1723: the stock's «verkaufsbereit» per material. */
+    public const READY_FOR_SALE = 'taxmod_stock_ready_for_sale';
+
     /** The eBay module's listing filters (wp_tax_api_ebay, `TaxEbay\WordPress\Listings`); asked through {@see Channels} since Shop S2. */
     public const READY = 'taxmod_ebay_listing_ready';
     public const CHECK = 'taxmod_ebay_listing_check';
@@ -190,6 +193,33 @@ final class OfferService
         }
 
         return $out;
+    }
+
+    /**
+     * D-1723 «Bereit für den Shop»: the materials with stock «verkaufsbereit» (in a sales box or reserved for an offer,
+     * computed by the stock) that no offer sells yet — material → pieces, with their labels. Without the stock's filter none.
+     *
+     * @param list<Offer> $offers
+     * @return array{0: array<int, float>, 1: array<int, string>}
+     */
+    public function readyForShop(array $offers): array
+    {
+        $ready = has_filter(self::READY_FOR_SALE) ? apply_filters(self::READY_FOR_SALE, null, []) : null;
+
+        if (! is_array($ready)) {
+            return [[], []];
+        }
+
+        $sold  = array_flip(array_filter(array_map(static fn (Offer $o): ?int => $o->material, $offers)));
+        $ready = array_filter(array_map('floatval', $ready), static fn (float $n, int $thing): bool => $n > 0.0 && ! isset($sold[$thing]), ARRAY_FILTER_USE_BOTH);
+        $label = $this->roles()->field('label');
+        $names = [];
+
+        foreach ($this->valuesOf(array_keys($ready)) as $id => $values) {
+            $names[$id] = (string) ($values[$label][0] ?? '#' . $id);
+        }
+
+        return [$ready, $names];
     }
 
     // ── Standard texts ──
