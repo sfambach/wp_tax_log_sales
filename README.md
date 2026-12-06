@@ -45,6 +45,9 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
   `offer_price`, `offer_postage`, `offer_text`, `offer_ebay_offer`, `offer_listing`, `block_text`; optional `offer_category`,
   `block_position`, `project_repository`.
 
+- **Größenklasse beim Packen (Shop S2)**: in the packing dialog the Versand module's proposal (`taxmod_shipping_size_class_suggest`,
+  from the items' materials) is preselected; «Größenklasse bestätigen» writes the class chosen and the proposal of now to the
+  sale (roles `sale_size_class`, `sale_size_suggested`, optional) — the deviations are there to be evaluated; «leeren» takes it back.
 - **Kanäle (Shop S2)**: an offer's channel is a strategy (`TaxmodSales\Core\Channel\Channel`). The offer names it in its
   field «Kanal» (role `offer_channel`, a company like at the sale, D-1487; none = eBay); the company's name picks the channel.
   - Channel plugins register in `taxmod_sales_channels`: a `Channel` object, or an array `['label' => 'eBay', 'prefix' =>

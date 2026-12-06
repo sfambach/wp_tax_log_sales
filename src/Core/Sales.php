@@ -23,6 +23,11 @@ final class Sales
     ];
 
     /** D-1618: a sale's packaging, a list of lines with material and quantity — optional until the model change is in. */
+    /** Shop S2: the size class confirmed at «Packen» and the one proposed (Versand's size classes), optional. */
+    public const SIZE_ROLES = [
+        'fields' => ['sale_size_class', 'sale_size_suggested'],
+    ];
+
     public const PACKING_ROLES = [
         'nodes'  => ['packing_line'],
         'fields' => ['sale_packing', 'packing_part', 'packing_count'],
