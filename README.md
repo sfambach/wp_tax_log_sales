@@ -29,7 +29,7 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
   the published posts («Beiträge») of the revision its material was built from, else of the board, else of the project (an old
   sale without a material: the project it names). A fixed number of reads; only published posts of this site. The eBay insert
   prints a QR code for each. Roles (optional): `assembled_revision`, `bare_board_revision`, `board_revisions`, `project_boards`
-  (set by the manufacturing), `item_project`, `posts`, `post_address` (bundled in `roles-live.json`).
+  (set by the manufacturing), `item_project`, `posts`, `post_address`, `offer_channel` (bundled in `roles-live.json`).
 
 - **Angebote (INF-074, D-976, D-977)**: Warenausgang › Angebote. «Anlegen und füllen» makes an offer for a material: its name as
   title, what lies in stock as quantity, the default postage, and the text from the standard texts («Angebotsbausteine», one
