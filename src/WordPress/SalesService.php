@@ -653,6 +653,32 @@ final class SalesService
     }
 
     /**
+     * Pieces of each material in sales not yet booked (Shop S2): a sale that came in on one channel takes its piece before the
+     * booking, so the other channels' offers drop at once (Mehrfachangebot).
+     *
+     * @param list<int> $materials
+     * @return array<int, float> material → pieces
+     */
+    public function openQuantities(array $materials): array
+    {
+        $out = [];
+
+        if ($this->missingRoles() !== []) {
+            return $out;
+        }
+
+        foreach ($this->sales() as $sale) {
+            foreach ($sale->items as $item) {
+                if ($item->material !== null && ! $item->isBooked() && in_array($item->material, $materials, true)) {
+                    $out[$item->material] = ($out[$item->material] ?? 0.0) + $item->count;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * The stock's answer «material → lot → rest, oldest first» as the plan reads it.
      *
      * @param mixed $answer `mixed`: a filter's

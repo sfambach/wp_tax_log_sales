@@ -5,20 +5,27 @@ namespace TaxmodSales\WordPress;
 use Taxmod\Core\Exception\ModelDoorRefused;
 use Taxmod\Core\Role\RoleMap;
 use Taxmod\WordPress\ModelDoor;
+use TaxmodSales\Core\Channel\Allocation;
+use TaxmodSales\Core\Channel\Channel;
+use TaxmodSales\Core\Channel\ChannelError;
+use TaxmodSales\Core\Channel\ChannelOffer;
+use TaxmodSales\Core\Channel\PostageScale;
 use TaxmodSales\Core\Offer;
 use TaxmodSales\Core\Offers;
 use TaxmodSales\Core\OfferText;
 use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\SalesError;
+use TaxmodSales\WordPress\Channel\Channels;
 
 /**
  * The offers (INF-074, D-976, D-977): create one for a material and fill it from his standard texts, keep it, and take it
- * through eBay — prepare, list, end, take back (D-1611). The process is the sales module's (D-1632); eBay is asked through
- * the eBay module's filters, the model through the modeller's door.
+ * through its channel — prepare, list, end, take back (D-1611). The process is the sales module's (D-1632); the channel is a
+ * strategy (Shop S2, {@see Channel}): eBay and others answer through their own plugins, channels without an interface give
+ * tasks. The quantity on offer follows the stock and the contingents ({@see self::reconcile()}).
  */
 final class OfferService
 {
-    /** The eBay module's listing (wp_tax_api_ebay, `TaxEbay\WordPress\Listings`). */
+    /** The eBay module's listing filters (wp_tax_api_ebay, `TaxEbay\WordPress\Listings`); asked through {@see Channels} since Shop S2. */
     public const READY = 'taxmod_ebay_listing_ready';
     public const CHECK = 'taxmod_ebay_listing_check';
     public const PREPARE = 'taxmod_ebay_listing_prepare';
@@ -31,6 +38,13 @@ final class OfferService
     private const POSTAGE = 2.90;
     private const PACKING = 0.15;
     private const MARKUP = 1.00;
+    /** Shop-Konzept «Versandstaffel»: +0,30 € per further article, at most 5,90 €. */
+    private const POSTAGE_STEP = 0.30;
+    private const POSTAGE_CAP = 5.90;
+
+    /** Stock module 2026-12 (Shop S1): what is reserved of a material over all subjects. */
+    public const RESERVED_OF = 'taxmod_stock_reserved_of';
+    public const RESERVATIONS_OF = 'taxmod_stock_reservations_of';
 
     /** @var list<Offer>|null */
     private ?array $offers = null;
@@ -63,34 +77,71 @@ final class OfferService
         return $out;
     }
 
-    /** '' when the eBay module can list, else why not. */
+    /** '' when the default channel (eBay) can list, else why not. */
     public function channelNotReady(): string
     {
-        if (! has_filter(self::PREPARE)) {
-            return SalesError::noChannel()->getMessage();
-        }
+        $channel = Channels::get(Channels::DEFAULT);
 
-        $why = apply_filters(self::READY, null);
-
-        return is_string($why) ? $why : '';
+        return $channel === null ? SalesError::noChannel()->getMessage() : $channel->notReady();
     }
 
-    /** @return array{postage: float, packing: float, markup: float} */
+    /** The offer's channel: the company named at it, none = eBay (Shop S2). */
+    public function channelOf(Offer $offer): Channel
+    {
+        $name    = $offer->company === null ? '' : (string) ($this->valuesOf([$offer->company])[$offer->company][$this->roles()->field('label')][0] ?? '');
+        $channel = Channels::forCompany($name);
+
+        if ($channel === null) {
+            throw SalesError::unknownChannel($name !== '' ? $name : '#' . (int) $offer->company);
+        }
+
+        return $channel;
+    }
+
+    /** '' when the offer's channel can take it now, else why not. */
+    public function notReadyFor(Offer $offer): string
+    {
+        try {
+            return $this->channelOf($offer)->notReady();
+        } catch (SalesError $error) {
+            return $error->getMessage();
+        }
+    }
+
+    /** @return array{postage: float, packing: float, markup: float, postage_step: float, postage_cap: float} */
     public static function defaults(): array
     {
         $stored = get_option(self::DEFAULTS, []);
         $stored = is_array($stored) ? $stored : [];
+        $num    = static fn (string $key, float $default): float => is_numeric($stored[$key] ?? null) ? (float) $stored[$key] : $default;
 
         return [
-            'postage' => is_numeric($stored['postage'] ?? null) ? (float) $stored['postage'] : self::POSTAGE,
-            'packing' => is_numeric($stored['packing'] ?? null) ? (float) $stored['packing'] : self::PACKING,
-            'markup'  => is_numeric($stored['markup'] ?? null) ? (float) $stored['markup'] : self::MARKUP,
+            'postage'      => $num('postage', self::POSTAGE),
+            'packing'      => $num('packing', self::PACKING),
+            'markup'       => $num('markup', self::MARKUP),
+            'postage_step' => $num('postage_step', self::POSTAGE_STEP),
+            'postage_cap'  => $num('postage_cap', self::POSTAGE_CAP),
         ];
     }
 
-    public static function saveDefaults(float $postage, float $packing, float $markup): void
+    public static function saveDefaults(float $postage, float $packing, float $markup, ?float $step = null, ?float $cap = null): void
     {
-        update_option(self::DEFAULTS, ['postage' => max(0.0, $postage), 'packing' => max(0.0, $packing), 'markup' => max(0.0, $markup)], false);
+        $d = self::defaults();
+        update_option(self::DEFAULTS, [
+            'postage'      => max(0.0, $postage),
+            'packing'      => max(0.0, $packing),
+            'markup'       => max(0.0, $markup),
+            'postage_step' => max(0.0, $step ?? $d['postage_step']),
+            'postage_cap'  => max(0.0, $cap ?? $d['postage_cap']),
+        ], false);
+    }
+
+    /** The postage scale (Shop S2): the offers' postage is its first step; eBay's combined shipping follows the rest. */
+    public static function postageScale(): PostageScale
+    {
+        $d = self::defaults();
+
+        return new PostageScale($d['postage'], $d['postage_step'], $d['postage_cap']);
     }
 
     /** @return list<Offer> */
@@ -283,17 +334,25 @@ final class OfferService
         $this->offers = null;
     }
 
-    /** @return list<string> the parts eBay would refuse (D-1690) */
+    /** @return list<string> the parts the offer's channel would refuse (eBay: addresses, D-1690) */
     public function offending(Offer $offer): array
     {
-        $found = apply_filters(self::CHECK, null, ['text' => $offer->title . "\n" . $offer->text]);
-
-        return is_array($found) ? array_values(array_map('strval', $found)) : [];
+        try {
+            return $this->channelOf($offer)->offending($offer->title . "\n" . $offer->text);
+        } catch (SalesError) {
+            return [];
+        }
     }
 
-    // ── eBay (D-977) ──
+    /** The text as the offer's channel takes it (a forum: BBCode to copy). */
+    public function channelText(Offer $offer): string
+    {
+        return $this->channelOf($offer)->text($offer->text);
+    }
 
-    /** Item and offer at eBay, unpublished — or, while listed, the listing brought up to date. */
+    // ── The channel (D-977, Shop S2) ──
+
+    /** The offer at its channel, unpublished — or, while listed, brought up to date. By hand: the text and the task «einstellen». */
     public function prepare(int $id): void
     {
         $offer = $this->offer($id);
@@ -302,25 +361,27 @@ final class OfferService
             throw SalesError::offerIncomplete(implode(', ', $offer->missing()));
         }
 
-        $answer = $this->channel(self::PREPARE, [
-            'record'   => $offer->id,
-            'title'    => $offer->title,
-            'text'     => $offer->text,
-            'quantity' => (int) floor($offer->count),
-            'price'    => $offer->price,
-            'postage'  => $offer->postage,
-            'images'   => $this->images((int) $offer->material),
-            'category' => $offer->category,
-        ]);
-        $s = $this->roles();
+        $channel = $this->channelOf($offer);
+        $answer  = $this->onChannel(fn (): array => $channel->prepare(new ChannelOffer(
+            $offer->id,
+            $offer->title,
+            $offer->text,
+            (int) floor($offer->count),
+            (float) $offer->price,
+            $offer->postage,
+            $this->images((int) $offer->material),
+            $offer->category,
+        )));
+        $s        = $this->roles();
         $category = $s->find('fields', 'offer_category');
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [
-            (string) $s->field('offer_ebay_offer') => (string) ($answer['offer_id'] ?? ''),
-        ] + ($category === null ? [] : [(string) $category => (string) ($answer['category'] ?? $offer->category)])]]);
+            (string) $s->field('offer_ebay_offer') => $answer['ref'],
+        ] + ($category === null ? [] : [(string) $category => $answer['category']])]]);
         $this->offers = null;
     }
 
-    public function publish(int $id): string
+    /** Goes live; by hand he enters where he posted it. */
+    public function publish(int $id, string $entered = ''): string
     {
         $offer = $this->offer($id);
 
@@ -328,14 +389,15 @@ final class OfferService
             throw SalesError::offerState($offer->state());
         }
 
-        $listing = (string) ($this->channel(self::PUBLISH, ['offer_id' => $offer->ebayOffer])['listing_id'] ?? '');
+        $channel = $this->channelOf($offer);
+        $listing = $this->onChannel(fn (): string => $channel->publish($offer->ebayOffer, $entered));
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_listing') => $listing]]]);
         $this->offers = null;
 
         return $listing;
     }
 
-    /** D-1611: the listing ends, the offer stays prepared and can go live again. */
+    /** D-1611: the listing ends, the offer stays prepared and can go live again. By hand: «Entfernt». */
     public function end(int $id): void
     {
         $offer = $this->offer($id);
@@ -344,12 +406,13 @@ final class OfferService
             throw SalesError::offerState($offer->state());
         }
 
-        $this->channel(self::END, ['offer_id' => $offer->ebayOffer]);
+        $channel = $this->channelOf($offer);
+        $this->onChannel(fn () => $channel->end($offer->ebayOffer));
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_listing') => '']]]);
         $this->offers = null;
     }
 
-    /** D-1611: a prepared offer taken back at eBay; the record is a draft again. */
+    /** D-1611: a prepared offer taken back at its channel; the record is a draft again. */
     public function withdraw(int $id): void
     {
         $offer = $this->offer($id);
@@ -358,32 +421,204 @@ final class OfferService
             throw SalesError::offerState($offer->state());
         }
 
-        $this->channel(self::DELETE, ['offer_id' => $offer->ebayOffer, 'record' => $offer->id]);
+        $channel = $this->channelOf($offer);
+        $this->onChannel(fn () => $channel->withdraw($offer->ebayOffer, $offer->id));
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_ebay_offer') => '']]]);
         $this->offers = null;
     }
 
     /**
-     * @param array<string, mixed> $args
-     * @return array<string, mixed>
+     * Manual channels' open tasks (Shop S2): «einstellen» for a prepared offer, «entfernen» for a listed one with nothing left.
+     *
+     * @return list<array{offer: Offer, channel: Channel, task: string}>
      */
-    private function channel(string $filter, array $args): array
+    public function tasks(): array
     {
-        if (! has_filter($filter)) {
-            throw SalesError::noChannel();
+        $out = [];
+
+        foreach ($this->offers() as $offer) {
+            if (! $offer->isOut()) {
+                continue;
+            }
+
+            try {
+                $channel = $this->channelOf($offer);
+            } catch (SalesError) {
+                continue;
+            }
+
+            if ($channel->automatic()) {
+                continue;
+            }
+
+            if ($offer->state() === Offer::PREPARED) {
+                $out[] = ['offer' => $offer, 'channel' => $channel, 'task' => 'post'];
+            } elseif ($offer->count < 1) {
+                $out[] = ['offer' => $offer, 'channel' => $channel, 'task' => 'remove'];
+            }
         }
 
-        $answer = apply_filters($filter, null, $args);
+        return $out;
+    }
 
-        if ($answer instanceof \WP_Error) {
-            throw SalesError::fromChannel($answer->get_error_message());
+    /**
+     * The quantity check (Shop S2): every prepared or listed offer of the materials (all when null) shows what its contingent
+     * or the free stock allows ({@see Allocation}); the channel is told; an offer with nothing left ends at a channel with an
+     * interface, and gets the task «entfernen» by hand. One offer failing does not stop the others.
+     *
+     * @param list<int>|null $materials
+     * @return array{changed: int, ended: int, failed: list<string>}
+     */
+    public function reconcile(?array $materials = null): array
+    {
+        $byMaterial = [];
+
+        foreach ($this->offers() as $offer) {
+            if ($offer->isOut() && $offer->material !== null && ($materials === null || in_array($offer->material, $materials, true))) {
+                $byMaterial[$offer->material][] = $offer;
+            }
         }
 
-        if ($answer === null) {
-            throw SalesError::noChannel();
+        $result = ['changed' => 0, 'ended' => 0, 'failed' => []];
+
+        if ($byMaterial === []) {
+            return $result;
         }
 
-        return is_array($answer) ? $answer : [];
+        $ids       = array_keys($byMaterial);
+        $stock     = $this->stockOf($ids);
+        $open      = (new SalesService())->openQuantities($ids);
+        $offerIds  = array_merge(...array_map(static fn (array $os): array => array_map(static fn (Offer $o): int => $o->id, $os), array_values($byMaterial)));
+        $contingent = $this->contingents($offerIds);
+
+        foreach ($byMaterial as $material => $offers) {
+            $mine  = array_sum(array_map(static fn (Offer $o): float => (float) ($contingent[$o->id] ?? 0), $offers));
+            $want  = Allocation::of(
+                $stock[$material]['stock'],
+                $open[$material] ?? 0.0,
+                max(0.0, $stock[$material]['reserved'] - $stock[$material]['for_sale'] - $mine),
+                array_combine(array_map(static fn (Offer $o): int => $o->id, $offers), array_map(static fn (Offer $o): ?float => $contingent[$o->id] ?? null, $offers)),
+            );
+
+            foreach ($offers as $offer) {
+                $quantity = $want[$offer->id];
+
+                if ($quantity === (int) floor($offer->count)) {
+                    continue;
+                }
+
+                try {
+                    $channel = $this->channelOf($offer);
+
+                    if ($quantity > 0 || ! $channel->automatic() || $offer->state() !== Offer::LISTED) {
+                        $this->putNumber($offer->id, $this->roles()->field('offer_count'), (float) $quantity, 'unit_piece');
+
+                        // A channel that cannot set the quantity alone is brought up to date as a whole («Aktualisieren»).
+                        if ($quantity > 0 && ! $this->onChannel(fn (): bool => $channel->quantity($offer->ebayOffer, $offer->id, $quantity))) {
+                            $this->offers = null;
+                            $this->prepare($offer->id);
+                        }
+
+                        $result['changed']++;
+                        continue;
+                    }
+
+                    $this->onChannel(fn () => $channel->end($offer->ebayOffer));
+                    $this->write([['op' => 'set_values', 'record' => (string) $offer->id, 'values' => [(string) $this->roles()->field('offer_listing') => '']]]);
+                    $this->putNumber($offer->id, $this->roles()->field('offer_count'), 0.0, 'unit_piece');
+                    $result['ended']++;
+                } catch (SalesError $error) {
+                    $result['failed'][] = $offer->title . ': ' . $error->getMessage();
+                }
+            }
+        }
+
+        $this->offers = null;
+
+        return $result;
+    }
+
+    /** Throttle of the quantity check while pages are drawn (Shop S2): a new sale reaches the other channels within this. */
+    public const RECONCILED = 'taxmod_sales_reconciled';
+    private const RECONCILE_EVERY = 15 * MINUTE_IN_SECONDS;
+
+    /** The quantity check, at most every 15 minutes, while a sales page is drawn; never breaks the page. */
+    public function reconcileSometimes(): void
+    {
+        if (get_transient(self::RECONCILED) !== false || ! $this->canOffer()) {
+            return;
+        }
+
+        set_transient(self::RECONCILED, time(), self::RECONCILE_EVERY);
+
+        try {
+            $result = $this->reconcile();
+
+            if ($result['failed'] !== []) {
+                error_log('Taxmod Sales: quantity check: ' . implode(' | ', $result['failed']));
+            }
+        } catch (SalesError $error) {
+            error_log('Taxmod Sales: quantity check failed: ' . $error->getMessage());
+        }
+    }
+
+    /**
+     * Stock of the materials: from the stock's `taxmod_stock_reserved_of` (stock, reserved over all subjects, the part reserved
+     * for selling in general); without it, the lots' sum and nothing reserved (as before Shop S1).
+     *
+     * @param list<int> $materials
+     * @return array<int, array{stock: float, reserved: float, for_sale: float}>
+     */
+    private function stockOf(array $materials): array
+    {
+        $read = has_filter(self::RESERVED_OF) ? apply_filters(self::RESERVED_OF, null, ['things' => $materials]) : null;
+        $out  = [];
+
+        foreach ($materials as $material) {
+            $row = is_array($read) && is_array($read[$material] ?? null) ? $read[$material] : null;
+            $out[$material] = $row === null
+                ? ['stock' => $this->inStock($material), 'reserved' => 0.0, 'for_sale' => 0.0]
+                : ['stock' => (float) ($row['stock'] ?? 0), 'reserved' => (float) ($row['reserved'] ?? 0), 'for_sale' => (float) ($row['for_sale'] ?? 0)];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The offers' contingents: their open reservations at the stock (subject = the offer, Shop S1). An offer without one is
+     * absent (it shares the free stock).
+     *
+     * @param list<int> $offers
+     * @return array<int, float>
+     */
+    private function contingents(array $offers): array
+    {
+        $read = has_filter(self::RESERVATIONS_OF) && $offers !== [] ? apply_filters(self::RESERVATIONS_OF, null, ['subjects' => $offers]) : null;
+        $out  = [];
+
+        foreach (is_array($read) ? $read : [] as $subject => $positions) {
+            $sum = array_sum(array_map(static fn ($p): float => is_array($p) ? (float) ($p['quantity'] ?? 0) : 0.0, (array) $positions));
+
+            if ($sum > 0) {
+                $out[(int) $subject] = $sum;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    private function onChannel(callable $work): mixed
+    {
+        try {
+            return $work();
+        } catch (ChannelError $error) {
+            throw SalesError::fromChannel($error->getMessage());
+        }
     }
 
     // ── The facts of a text ──
@@ -616,7 +851,7 @@ final class OfferService
     {
         $s = $this->roles();
 
-        return array_values(array_filter([$s->field('label'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
+        return array_values(array_filter([$s->field('label'), (int) $s->find('fields', 'offer_channel'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
     }
 
     /** A role's field id, 0 for an optional one not set on this site. */

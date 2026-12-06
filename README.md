@@ -45,6 +45,24 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
   `offer_price`, `offer_postage`, `offer_text`, `offer_ebay_offer`, `offer_listing`, `block_text`; optional `offer_category`,
   `block_position`, `project_repository`.
 
+- **Kanäle (Shop S2)**: an offer's channel is a strategy (`TaxmodSales\Core\Channel\Channel`). The offer names it in its
+  field «Kanal» (role `offer_channel`, a company like at the sale, D-1487; none = eBay); the company's name picks the channel.
+  - Channel plugins register in `taxmod_sales_channels`: a `Channel` object, or an array `['label' => 'eBay', 'prefix' =>
+    'taxmod_ebay_listing_', 'address' => 'https://www.ebay.de/itm/%s']` — then the plugin answers the filters
+    `<prefix>ready|check|prepare|publish|quantity|end|delete` and needs no class of this module. Until the eBay module
+    registers itself, its listing filters are taken as the channel «ebay».
+  - Channels without an interface (default AmiBay, Kleinanzeigen; named in the offers' defaults): «Vorbereiten» gives the text
+    as BBCode and the task «einstellen»; he posts it, enters where, «Eingestellt»; when nothing is left the task «entfernen»
+    shows, «Entfernt» ends it here. The tasks stand above the list.
+  - **Mengenabgleich**: every prepared or listed offer shows what its contingent (its open reservation at the stock, subject =
+    the offer, `taxmod_stock_reservations_of`) or the free stock allows; offers without a contingent share what is free and
+    reserved for nobody (Mehrfachangebot). Free = stock (`taxmod_stock_reserved_of`, else the lots) less sales not yet booked.
+    An offer with nothing left ends at a channel with an interface and gets the task «entfernen» by hand. Runs with the button
+    «Mengen abgleichen» and at most every 15 minutes while the offers' page is drawn.
+  - **Versandstaffel**: the offers' postage is the first article; each further article and the cap are kept with the defaults
+    (2,90 € / +0,30 € / max. 5,90 €). Other modules read it through `taxmod_sales_postage_scale` (the eBay module sets it as its
+    combined shipping).
+
 Concept and decisions: [`docs/pakete/verkauf/konzept.md`](https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/verkauf/konzept.md),
 D-1260 in the modeller's decision log.
 
@@ -67,7 +85,7 @@ D-1260 in the modeller's decision log.
 
 ## Not yet built
 
-- The shipment record, the eBay shipping page moving here, stock leaving at «Übergeben» (D-1528 stages 2–4); returns, payment; offers on channels other than eBay.
+- The shipment record, the eBay shipping page moving here, stock leaving at «Übergeben» (D-1528 stages 2–4); returns, payment.
 - A sale entered by hand.
 
 ## Authors

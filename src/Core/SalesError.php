@@ -111,4 +111,9 @@ final class SalesError extends \RuntimeException
     {
         return new self('no_channel', '', 'The eBay module (wp_tax_api_ebay) does not offer listing yet.');
     }
+
+    public static function unknownChannel(string $company): self
+    {
+        return new self('unknown_channel', $company, sprintf('No channel answers for «%s» (Shop S2): its plugin is not active, or name it among the channels without an interface.', $company));
+    }
 }

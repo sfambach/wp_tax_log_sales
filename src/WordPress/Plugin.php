@@ -35,6 +35,12 @@ final class Plugin
     /** D-1690: sale numbers → their items' instruction addresses, see {@see SalesService::instructionsOf()}. */
     public const INSTRUCTIONS = 'taxmod_sales_instructions';
 
+    /**
+     * Shop S2: the postage scale for other modules (the eBay module sets it as its combined shipping):
+     * `apply_filters('taxmod_sales_postage_scale', null)` → `['base' => 2.90, 'step' => 0.30, 'cap' => 5.90]` in Euro.
+     */
+    public const POSTAGE_SCALE = 'taxmod_sales_postage_scale';
+
     /** The module's name in the role table's declarations. */
     public const ROLE_MODULE = 'sales';
 
@@ -146,6 +152,17 @@ final class Plugin
                 return $found;
             }
         }, 10, 2);
+
+        // Shop S2: the postage scale, kept with the offers' defaults, for any channel that sets combined shipping.
+        add_filter(self::POSTAGE_SCALE, static function (mixed $previous): mixed {
+            if (is_array($previous)) {
+                return $previous;
+            }
+
+            $scale = OfferService::postageScale();
+
+            return ['base' => $scale->base, 'step' => $scale->step, 'cap' => $scale->cap];
+        });
 
         // D-1147: a sale's items (with the material choice) are drawn when its row opens, not with the list.
         add_filter('taxmod_list_details', static fn (?string $html, string $source, array $args): ?string => $source === SalesPage::DETAILS

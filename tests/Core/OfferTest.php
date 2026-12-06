@@ -15,7 +15,7 @@ final class OfferTest extends TestCase
 
     private static function field(): \Closure
     {
-        return static fn (string $role): int => self::F[$role];
+        return static fn (string $role): int => self::F[$role] ?? 0;
     }
 
     public function testStateFollowsWhatEbayAnswered(): void
