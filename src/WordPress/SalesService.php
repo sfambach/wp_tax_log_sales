@@ -249,6 +249,81 @@ final class SalesService
     }
 
     /** D-1618: whether the model has a sale's packaging (list, line node, material and quantity). */
+    /** Shop S2: the Versand module's size class proposal for a parcel. */
+    public const SIZE_SUGGEST = 'taxmod_shipping_size_class_suggest';
+
+    /** Shop S2: whether the size class can be confirmed at «Packen» (fields at the sale, the Versand module's classes). */
+    public function canSize(): bool
+    {
+        $s = $this->roles();
+
+        return $s->find('fields', 'sale_size_class') !== null && $s->find('fields', 'sale_size_suggested') !== null && has_filter(self::SIZE_SUGGEST);
+    }
+
+    /**
+     * The classes and the proposal for one sale: its items with a material, the quantities sold (packaging lines aside).
+     *
+     * @return array{classes: array<int, string>, suggested: int}
+     */
+    public function sizeChoice(Sale $sale): array
+    {
+        $items  = array_values(array_map(static fn ($item): array => [(int) $item->material, $item->count], array_filter($sale->items, static fn ($item): bool => $item->material !== null)));
+        $answer = apply_filters(self::SIZE_SUGGEST, null, ['items' => $items]);
+
+        return is_array($answer)
+            ? ['classes' => array_map('strval', (array) ($answer['classes'] ?? [])), 'suggested' => (int) ($answer['class'] ?? 0)]
+            : ['classes' => [], 'suggested' => 0];
+    }
+
+    /**
+     * The size class confirmed and proposed of each sale, one read for all (CD-7).
+     *
+     * @param list<Sale> $sales
+     * @return array<int, array{chosen: int, suggested: int}>
+     */
+    public function sizesOf(array $sales): array
+    {
+        if (! $this->canSize() || $sales === []) {
+            return [];
+        }
+
+        $s      = $this->roles();
+        $values = $this->modelValuesOf(array_map(static fn (Sale $sale): int => $sale->id, $sales));
+        $out    = [];
+
+        foreach ($values as $id => $fields) {
+            $out[(int) $id] = ['chosen' => (int) ($fields[$s->field('sale_size_class')][0] ?? 0), 'suggested' => (int) ($fields[$s->field('sale_size_suggested')][0] ?? 0)];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Confirms the size class at «Packen» (Shop-Konzept: «beim Packen tatsächliche Klasse bestätigen; Abweichungen werden
+     * ausgewertet»): the class chosen and the proposal of now, one act; 0 empties both (D-1611, the way back).
+     */
+    public function setSize(int $saleId, int $class): void
+    {
+        $sale = $this->sale($saleId);
+        $s    = $this->roles();
+
+        if (! $this->canSize()) {
+            throw SalesError::noPackingModel();
+        }
+
+        $choice    = $class > 0 ? $this->sizeChoice($sale) : ['classes' => [], 'suggested' => 0];
+        $suggested = $choice['suggested'];
+
+        if ($class > 0 && ! isset($choice['classes'][$class])) {
+            throw SalesError::nothingChosen();
+        }
+
+        $this->modelWrite([['op' => 'set_values', 'record' => (string) $saleId, 'values' => [
+            (string) $s->field('sale_size_class')     => $class > 0 ? (string) $class : '',
+            (string) $s->field('sale_size_suggested') => $suggested > 0 ? (string) $suggested : '',
+        ]]]);
+    }
+
     public function canPack(): bool
     {
         $s = $this->roles();

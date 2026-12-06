@@ -164,6 +164,9 @@ final class StagePage
                 'add'   => $this->service->addPacking($sale, is_array($_POST['packing'] ?? null) ? wp_unslash($_POST['packing']) : []),
                 'take'  => $this->service->takeSuggestion($sale, Packing::suggest($this->service->sales(), $this->service->sale($sale))),
                 'drop'  => $this->service->dropPacking($sale, absint($parts[2] ?? 0)),
+                // Shop S2: the size class chosen in the dialog, or 0 to empty it again.
+                'size'   => $this->service->setSize($sale, absint($_POST['size_class'] ?? 0)),
+                'unsize' => $this->service->setSize($sale, 0),
                 default => ListPage::fail(__('Unbekannte Aktion.', 'taxmod-sales')),
             };
         } catch (SalesError $error) {
@@ -184,7 +187,7 @@ final class StagePage
      * @param list<Sale>          $sales  all sales, for the proposal
      * @param array<int, string>  $labels material → label
      */
-    private function packingCell(Sale $sale, array $sales, array $labels): string
+    private function packingCell(Sale $sale, array $sales, array $labels, ?array $size = null): string
     {
         $form  = 'taxmod-sales-pack-' . $sale->id;
         $line  = static fn (PackingLine $l): string => esc_html(ListPage::number($l->count, 2) . ' × ' . ($labels[$l->material] ?? '#' . $l->material));
@@ -197,12 +200,54 @@ final class StagePage
             . ($rows === '' ? '<p class="description">' . esc_html__('Noch keine Verpackung.', 'taxmod-sales') . '</p>' : $rows)
             . ($offer === [] ? '' : '<p>' . esc_html__('Zuletzt verwendet:', 'taxmod-sales') . ' ' . implode(', ', array_map($line, $offer)) . ' '
                 . ListPage::button(__('Übernehmen', 'taxmod-sales'), '', false, 'packing_do', 'take:' . $sale->id, $form) . '</p>')
-            . '<p>' . $this->service->packingControls($form) . '</p>';
+            . '<p>' . $this->service->packingControls($form) . '</p>'
+            . $this->sizeRows($sale, $size, $form);
+        $shown .= $size === null || $size['chosen'] === 0 ? '' : ($shown === '' ? '' : '<br>') . esc_html(sprintf(__('Größenklasse: %s', 'taxmod-sales'), $this->sizeName($sale, $size['chosen'])));
 
         return ($shown === '' ? '' : $shown . '<br>') . ListPage::dialogAction('taxmod-sales-pack-dialog-' . $sale->id, __('Verpacken …', 'taxmod-sales'),
             /* translators: %s: the sale's number */
             sprintf(__('Verpackung für Verkauf %s', 'taxmod-sales'), $sale->number), $body, 'packing_do', 'add:' . $sale->id, __('Hinzufügen', 'taxmod-sales'), $form,
             ListPage::ICON_STORE, false, '', __('Verpackung wählen; sie wird mit dem Verkauf abgebucht.', 'taxmod-sales'));
+    }
+
+    /**
+     * Shop S2: the size class in the packing dialog — the proposal from the Versand module preselected, his choice saved with
+     * it; «Leeren» takes it back.
+     *
+     * @param array{chosen: int, suggested: int}|null $size
+     */
+    private function sizeRows(Sale $sale, ?array $size, string $form): string
+    {
+        if ($size === null) {
+            return '';
+        }
+
+        $choice  = $this->service->sizeChoice($sale);
+        $classes = $choice['classes'];
+
+        if ($classes === []) {
+            return '';
+        }
+
+        $taken = $size['chosen'] > 0 ? $size['chosen'] : $choice['suggested'];
+        $hint  = $choice['suggested'] > 0
+            ? sprintf(__('Vorschlag: %s', 'taxmod-sales'), $classes[$choice['suggested']] ?? '#' . $choice['suggested'])
+            : __('Kein Vorschlag (ein Material hat keine Größenklasse).', 'taxmod-sales');
+
+        return '<h4>' . esc_html__('Größenklasse', 'taxmod-sales') . '</h4><p class="description">' . esc_html($hint) . '</p>'
+            . '<p>' . ListPage::field(\Taxmod\Core\Description\InputKind::Choice, 'size_class', (string) $taken, ['choices' => $classes, 'form' => $form, 'label' => __('Größenklasse', 'taxmod-sales')]) . ' '
+            . ListPage::button(__('Größenklasse bestätigen', 'taxmod-sales'), '', false, 'packing_do', 'size:' . $sale->id, $form)
+            . ($size['chosen'] > 0 ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Größenklasse leeren', 'taxmod-sales'), '', 'packing_do', 'unsize:' . $sale->id, $form) : '') . '</p>';
+    }
+
+    /** @var array<int, array<int, string>> sale → its classes, read once */
+    private array $sizeNames = [];
+
+    private function sizeName(Sale $sale, int $class): string
+    {
+        $this->sizeNames[$sale->id] ??= $this->service->sizeChoice($sale)['classes'];
+
+        return $this->sizeNames[$sale->id][$class] ?? '#' . $class;
     }
 
     /** The outbound place a step names, or the only one there is; several and none chosen is refused. */
@@ -238,6 +283,7 @@ final class StagePage
         [$free, $labels] = $this->whereFree($shown);
         $packing  = $this->stage === Stage::PACK && $this->service->canPack();
         [$all, $packLabels] = $packing ? $this->packingLabels($shown) : [[], []];
+        $sizes    = $packing ? $this->service->sizesOf($shown) : [];
 
         // D-1653: what the boards of a material are delivered without, from their build orders — a hint for the packer and the listing.
         $without  = $this->service->notSuppliedOf($shown);
@@ -252,7 +298,7 @@ final class StagePage
                 esc_html($sale->platform . ' ' . $sale->number),
                 esc_html($sale->buyer),
                 $items,
-                ...($packing ? [$this->packingCell($sale, $all, $packLabels)] : []),
+                ...($packing ? [$this->packingCell($sale, $all, $packLabels, $this->service->canSize() ? ($sizes[$sale->id] ?? ['chosen' => 0, 'suggested' => 0]) : null)] : []),
             ], $canStage ? $this->stepButtons($sale, $previous, $next) : '', ListPage::lazyDetails(SalesPage::DETAILS, ['sale' => (string) $sale->id, 'tab' => 'all', 'stage' => $this->stage]));
         }
 
