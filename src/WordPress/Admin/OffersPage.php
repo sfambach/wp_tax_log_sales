@@ -154,7 +154,7 @@ final class OffersPage
     {
         // TRIM (02.12.): numbers trimmed, protected spaces too — DecimalText::typed does it.
         $number = static fn (string $key): float => (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) ($_POST[$key] ?? '')) ?? 0);
-        OfferService::saveDefaults($number('postage'), $number('packing'), $number('markup'), $number('postage_step'), $number('postage_cap'), $number('postage_tracked'));
+        OfferService::saveDefaults($number('postage'), $number('packing'), $number('markup'), $number('postage_step'), $number('postage_cap'));
         Channels::saveManualNames(preg_split('~\s*[,;\n]\s*~', wp_unslash((string) ($_POST['manual_channels'] ?? ''))) ?: []);
 
         return $here('defaults');
@@ -271,7 +271,6 @@ final class OffersPage
         return '<form method="post" class="taxmod-offers-defaults" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'defaults'])
             . '<p><label>' . esc_html__('Porto (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'postage', self::amount($d['postage'])) . '</label> '
-            . '<label>' . esc_html__('Porto mit Sendungsverfolgung (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'postage_tracked', self::amount($d['postage_tracked'])) . '</label> '
             . '<label>' . esc_html__('Verpackung und Beileger je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'packing', self::amount($d['packing'])) . '</label> '
             . '<label>' . esc_html__('Aufschlag je Stück (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'markup', self::amount($d['markup'])) . '</label></p>'
             . '<p>' . esc_html__('Versandstaffel: das Porto oben gilt für den ersten Artikel.', 'taxmod-sales') . ' '
@@ -356,7 +355,7 @@ final class OffersPage
         return match ($offer->state()) {
             Offer::DRAFT => $this->postButton($f + ['do' => 'prepare'], sprintf(__('Bei %s vorbereiten', 'taxmod-sales'), $at), sprintf(__('«%1$s» bei %2$s unveröffentlicht anlegen?', 'taxmod-sales'), $offer->title, $at), 'cloud-upload', true, disabled: $no)
                 . $this->postButton($f + ['do' => 'remove'], __('Angebot löschen', 'taxmod-sales'), sprintf(__('Angebot «%s» löschen?', 'taxmod-sales'), $offer->title), ListPage::ICON_DELETE),
-            Offer::PREPARED => $this->postButton($f + ['do' => 'publish'], sprintf(__('Bei %s einstellen', 'taxmod-sales'), $at), self::publishQuestion($offer, $at), 'megaphone', true, disabled: $no)
+            Offer::PREPARED => $this->postButton($f + ['do' => 'publish'], sprintf(__('Bei %s einstellen', 'taxmod-sales'), $at), $this->publishQuestion($offer, $at), 'megaphone', true, disabled: $no)
                 . $this->postButton($f + ['do' => 'prepare'], sprintf(__('Bei %s aktualisieren', 'taxmod-sales'), $at), sprintf(__('Angebot bei %s mit dem aktuellen Stand überschreiben?', 'taxmod-sales'), $at), 'update', disabled: $no)
                 . $this->postButton($f + ['do' => 'withdraw'], sprintf(__('Bei %s zurücknehmen', 'taxmod-sales'), $at), sprintf(__('Das vorbereitete Angebot bei %s löschen? Hier bleibt es als Entwurf.', 'taxmod-sales'), $at), ListPage::ICON_UNDO, disabled: $no),
             Offer::LISTED => $this->postButton($f + ['do' => 'prepare'], sprintf(__('Bei %s aktualisieren', 'taxmod-sales'), $at), sprintf(__('Das laufende Angebot bei %s mit Text, Preis und Anzahl von hier überschreiben?', 'taxmod-sales'), $at), 'update', true, disabled: $no)
@@ -427,10 +426,11 @@ final class OffersPage
     }
 
     /** D-978: the question before listing names price, postage and quantity. */
-    private static function publishQuestion(Offer $offer, string $at): string
+    private function publishQuestion(Offer $offer, string $at): string
     {
-        $postage = $offer->postage === null ? '—' : ListPage::money($offer->postage);
-        $postage .= $offer->postageTracked === null ? '' : ' / ' . sprintf(__('%s mit Sendungsverfolgung', 'taxmod-sales'), ListPage::money($offer->postageTracked));
+        // Stefan 07.12.: the shipping methods offered, each with today's postage; without any, the offer's postage.
+        $methods = OfferText::methods($this->service->methodsOf($offer->methods));
+        $postage = $methods !== '' ? $methods : ($offer->postage === null ? '—' : ListPage::money($offer->postage));
 
         /* translators: 1: title, 2: channel, 3: quantity, 4: price, 5: postage */
         return sprintf(__('«%1$s» jetzt bei %2$s einstellen? %3$s Stück zu %4$s, Versand %5$s.', 'taxmod-sales'), $offer->title, $at, ListPage::number($offer->count, 0),
@@ -456,29 +456,12 @@ final class OffersPage
             . '<form method="post" id="' . esc_attr($form) . '" class="taxmod-offer-form" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'save', 'offer' => $offer->id, 'editing' => 1])
             . ListPage::form($this->service->controls($offer->id, $form))
-            . self::policyHint($channel, $at)
             . '<p>' . ListPage::button(__('Speichern', 'taxmod-sales'), '', true) . '</p></form>'
             . '<p>' . $this->postButton(['do' => 'refill', 'offer' => $offer->id, 'editing' => 1], __('Text neu aus Bausteinen füllen', 'taxmod-sales'),
                 __('Den Text aus den Angebotsbausteinen neu füllen? Deine Änderungen am Text gehen dabei verloren.', 'taxmod-sales'), 'update')
             . ' ' . $this->buttons($offer, '') . '</p>'
             . '<h3>' . esc_html__('Vorschau', 'taxmod-sales') . '</h3><div class="taxmod-offer-preview">' . self::preview($offer->text) . '</div>'
             . ($channel === null || $channel->automatic() ? '' : '<h3>' . esc_html(sprintf(__('Text für %s (BBCode)', 'taxmod-sales'), $at)) . '</h3>' . self::copyBox($channel->text($offer->text)));
-    }
-
-    /** Stefan 07.12.: which shipping policies the channel knows, for the field «Versandrichtlinie» (a part of the name is enough). */
-    private static function policyHint(?Channel $channel, string $at): string
-    {
-        $policies = $channel === null || ! $channel->automatic() ? [] : $channel->shippingPolicies();
-
-        if ($policies === []) {
-            return '';
-        }
-
-        $names = array_map(static fn (array $p): string => (string) ($p['name'] ?? '') . (empty($p['default']) ? '' : ' ' . __('(Standard)', 'taxmod-sales'))
-            . (count((array) ($p['services'] ?? [])) > 1 ? ' – ' . sprintf(__('%d Versandarten', 'taxmod-sales'), count((array) $p['services'])) : ''), $policies);
-
-        /* translators: 1: channel, 2: the shipping policies */
-        return '<p class="description">' . esc_html(sprintf(__('Versandrichtlinien bei %1$s: %2$s. Leer = die aus den Einstellungen. «Versand erhalten» gilt für die erste Versandart, «mit Sendungsverfolgung» für die zweite.', 'taxmod-sales'), $at, implode(' · ', $names))) . '</p>';
     }
 
     /** Stefan 07.12.: an offer without a price takes the proposed one from the purchase price (EK) — grey with the reason when none is known. */

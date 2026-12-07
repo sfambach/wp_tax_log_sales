@@ -9,9 +9,6 @@ namespace TaxmodSales\Core;
  */
 final class Offer
 {
-    // Stefan 07.12.: the buyer chooses the postage (Großbrief 1,80 €) or the tracked postage (2,90 €); the shipping policy names
-    // the channel's own rule (eBay: a part of its name), empty = the one in the channel's settings.
-
     public const DRAFT = 'draft';
     public const PREPARED = 'prepared';
     public const LISTED = 'listed';
@@ -31,8 +28,8 @@ final class Offer
         public readonly string $ebayOffer,
         public readonly string $listing,
         public readonly ?int $company = null,
-        public readonly ?float $postageTracked = null,
-        public readonly string $shippingPolicy = '',
+        /** Stefan 07.12.: the shipping methods offered (records of «Versandarten»), preselected by the shipping rules. */
+        public readonly array $methods = [],
     ) {
     }
 

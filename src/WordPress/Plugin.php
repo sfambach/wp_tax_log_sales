@@ -15,7 +15,7 @@ use TaxmodSales\WordPress\Admin\StagePage;
  */
 final class Plugin
 {
-    public const VERSION = '0.0.38';
+    public const VERSION = '0.0.39';
 
     /** The page's address, owned here so the boot names it without compiling the page (D-1187). */
     public const PAGE = 'taxmod-verkauf';
@@ -40,6 +40,8 @@ final class Plugin
      * `apply_filters('taxmod_sales_postage_scale', null)` → `['base' => 2.90, 'step' => 0.30, 'cap' => 5.90]` in Euro.
      */
     public const POSTAGE_SCALE = 'taxmod_sales_postage_scale';
+    /** Shop S3: the public shop window (wp_tax_shop) asks for its catalogue here; the shop keeps no data of its own. */
+    public const SHOP_CATALOG = 'taxmod_shop_catalog';
 
     /** The module's name in the role table's declarations. */
     public const ROLE_MODULE = 'sales';
@@ -152,6 +154,32 @@ final class Plugin
                 return $found;
             }
         }, 10, 2);
+
+        // Shop S3: the catalogue of the public shop window — listed offers as products and variants. Read only when the shop
+        // asks (one of its pages), cached for ten minutes; a refusal of the model leaves the shop empty, never broken.
+        add_filter(self::SHOP_CATALOG, static function (mixed $previous): mixed {
+            if (is_array($previous) && $previous !== []) {
+                return $previous;
+            }
+
+            $cached = get_transient(self::SHOP_CATALOG);
+
+            if (is_array($cached)) {
+                return $cached;
+            }
+
+            try {
+                $catalog = (new OfferService())->shopCatalog();
+            } catch (\TaxmodSales\Core\SalesError $error) {
+                error_log('Taxmod Sales: shop catalogue not read: ' . $error->getMessage());
+
+                return [];
+            }
+
+            set_transient(self::SHOP_CATALOG, $catalog, 10 * MINUTE_IN_SECONDS);
+
+            return $catalog;
+        });
 
         // Shop S2: the postage scale, kept with the offers' defaults, for any channel that sets combined shipping.
         add_filter(self::POSTAGE_SCALE, static function (mixed $previous): mixed {

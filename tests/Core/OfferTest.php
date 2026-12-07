@@ -107,14 +107,13 @@ final class OfferTest extends TestCase
         self::assertSame(4.90, OfferText::suggestedPrice(2.0, 0.15, 1.0, 1.5));
     }
 
-    /** Stefan 07.12.: the tracked postage as its own line; without it the line falls away. */
-    public function testTrackedPostageIsAPlaceholder(): void
+    /** Stefan 07.12.: {versandarten} names the methods offered with today's postage; without any, its line falls away. */
+    public function testShippingMethodsAreAPlaceholder(): void
     {
-        $block  = "Großbrief {porto}, du trägst das Versandrisiko.\nMit Sendungsverfolgung {porto_tracking}.";
-        $with   = OfferText::values('T', '', '', '', 1, 9.0, 1.8, null, null, null, '', 2.9);
-        $without = OfferText::values('T', '', '', '', 1, 9.0, 1.8, null, null);
-
-        self::assertSame("Großbrief 1,80 €, du trägst das Versandrisiko.\nMit Sendungsverfolgung 2,90 €.", OfferText::compose([$block], $with));
-        self::assertSame('Großbrief 1,80 €, du trägst das Versandrisiko.', OfferText::compose([$block], $without));
+        $line = OfferText::methods([['name' => 'Großbrief', 'cost' => 1.8], ['name' => 'DPD', 'cost' => null]]);
+        self::assertSame('Großbrief 1,80 € · DPD', $line);
+        $block = "Versand: {versandarten}.\nBei mehreren Artikeln fasse ich zusammen.";
+        self::assertSame("Versand: Großbrief 1,80 € · DPD.\nBei mehreren Artikeln fasse ich zusammen.", OfferText::compose([$block], OfferText::values('T', '', '', '', 1, 9.0, 1.8, null, null, null, '', $line)));
+        self::assertSame('Bei mehreren Artikeln fasse ich zusammen.', OfferText::compose([$block], OfferText::values('T', '', '', '', 1, 9.0, 1.8, null, null)));
     }
 }

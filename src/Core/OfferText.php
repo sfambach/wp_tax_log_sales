@@ -14,7 +14,7 @@ namespace TaxmodSales\Core;
 final class OfferText
 {
     /** The placeholders a block may use, for the hint beside the blocks. */
-    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn', 'porto_tracking'];
+    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn', 'versandarten'];
 
     /**
      * Stefan 05.12. (card «Kosten + Aufschlag, auf ,90»): the price a new offer proposes — landed cost per piece, packing and a
@@ -74,7 +74,7 @@ final class OfferText
      *
      * @return array<string, string>
      */
-    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', ?float $postageTracked = null): array
+    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', string $methods = ''): array
     {
         $euro   = static fn (?float $v): string => $v === null ? '' : number_format($v, 2, ',', '.') . ' €';
         $use    = $consumables !== null && $consumables > 0 ? $consumables : null;
@@ -93,8 +93,18 @@ final class OfferText
             'verbrauch'    => $euro($use),
             'verbrauch_inhalt' => $use === null ? '' : trim($contents),
             'gewinn'       => $euro($profit),
-            'porto_tracking' => $euro($postageTracked),
+            'versandarten' => $methods,
         ];
+    }
+
+    /**
+     * Stefan 07.12.: the methods offered as one line, «Großbrief 1,80 € · DHL Paket 6,19 €»; a method without a price by name only.
+     *
+     * @param list<array{name: string, cost: ?float}> $methods
+     */
+    public static function methods(array $methods): string
+    {
+        return implode(' · ', array_map(static fn (array $m): string => $m['name'] . ($m['cost'] === null ? '' : ' ' . number_format($m['cost'], 2, ',', '.') . ' €'), $methods));
     }
 
     /** «https://github.com/necroware/voltage-blaster» → «necroware/voltage-blaster»: the name, never the address (eBay). */
@@ -134,7 +144,7 @@ final class OfferText
             ['Fundstelle', "**Wo finde ich mehr?** Das Projekt heißt «{projekt}».\nAuf GitHub heißt es «{github}».\nMeine Bauanleitung mit Bildern findest du mit der Suche nach «{projekt}» und «Stefan's WebBlog»."],
             ['Kosten', "**Was kostet was? Ehrlich aufgeschlüsselt:**\n- Material (anteilig inkl. Versand und Zoll): {material}\n- Verpackung und Beileger: ca. {verpackung}\n- Verbrauchsmaterial ({verbrauch_inhalt}), pauschal je Lötstelle: ca. {verbrauch}\n- Mein Gewinn: ca. {gewinn}\n- Versand zu dir: {porto} (reine Portokosten)"],
             ['Bastelprojekt', '**Bastelprojekt, kein fertiges Produkt.** Du brauchst einen Lötkolben und etwas Erfahrung. Wenn du dir unsicher bist, lieber nicht bieten – wer sich vorher kurz einliest, schafft das aber gut.'],
-            ['Versand', '**Versand:** Bei mehreren Artikeln fasse ich den Versand zusammen.'],
+            ['Versand', "**Versand:** Du wählst: {versandarten}.\nBrief ohne Sendungsverfolgung: Ab der Übergabe an die Post trägst du das Versandrisiko (Privatverkauf). Geht er verloren, erstattet die Post nichts.\nBei mehreren Artikeln fasse ich den Versand zusammen."],
             ['Schluss', "Privatverkauf, keine Garantie oder Rücknahme. Gibt es ein Problem, schreib mir einfach – ich helfe gern.\n\nViel Spaß beim Basteln!"],
         ];
     }

@@ -15,8 +15,8 @@ final class ChannelOffer
         public readonly ?float $postage,
         public readonly array $images,
         public readonly string $category,
-        public readonly ?float $postageTracked = null,
-        public readonly string $shippingPolicy = '',
+        /** @var list<array{name: string, service: string, carrier: string, cost: float}> Stefan 07.12.: the methods offered, cheapest first */
+        public readonly array $shipping = [],
     ) {
     }
 
@@ -32,8 +32,7 @@ final class ChannelOffer
             'postage'  => $this->postage,
             'images'   => $this->images,
             'category' => $this->category,
-            'postage_tracked' => $this->postageTracked,
-            'shipping_policy' => $this->shippingPolicy,
+            'shipping' => $this->shipping,
         ];
     }
 }

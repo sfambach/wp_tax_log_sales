@@ -36,7 +36,7 @@ final class OfferService
     public const END = 'taxmod_ebay_listing_end';
     public const DELETE = 'taxmod_ebay_listing_delete';
 
-    /** The defaults of a new offer: postage (D-984), with tracking (Stefan 07.12.) and his packing estimate (2026-12-04). */
+    /** The defaults of a new offer: postage of a board with tracking (D-984) and his packing estimate (2026-12-04). */
     public const DEFAULTS = 'taxmod_sales_offer_defaults';
     /** D-1425: the frozen calculation of a built board at the stock; Fertigung: what the consumables cover (Stefan 06.12.). */
     private const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
@@ -44,7 +44,6 @@ final class OfferService
     /** D-1728: the stock's purchase price per piece in euro of lots (lot value, else its purchase's price). */
     private const LOT_PRICES = 'taxmod_stock_lot_prices';
     private const POSTAGE = 2.90;
-    private const POSTAGE_TRACKED = 2.90;
     private const PACKING = 0.15;
     private const MARKUP = 1.00;
     /** Shop-Konzept «Versandstaffel»: +0,30 € per further article, at most 5,90 €. */
@@ -126,7 +125,7 @@ final class OfferService
         }
     }
 
-    /** @return array{postage: float, packing: float, markup: float, postage_step: float, postage_cap: float, postage_tracked: float} */
+    /** @return array{postage: float, packing: float, markup: float, postage_step: float, postage_cap: float} */
     public static function defaults(): array
     {
         $stored = get_option(self::DEFAULTS, []);
@@ -139,11 +138,10 @@ final class OfferService
             'markup'       => $num('markup', self::MARKUP),
             'postage_step' => $num('postage_step', self::POSTAGE_STEP),
             'postage_cap'  => $num('postage_cap', self::POSTAGE_CAP),
-            'postage_tracked' => $num('postage_tracked', self::POSTAGE_TRACKED),
         ];
     }
 
-    public static function saveDefaults(float $postage, float $packing, float $markup, ?float $step = null, ?float $cap = null, ?float $tracked = null): void
+    public static function saveDefaults(float $postage, float $packing, float $markup, ?float $step = null, ?float $cap = null): void
     {
         $d = self::defaults();
         update_option(self::DEFAULTS, [
@@ -152,7 +150,6 @@ final class OfferService
             'markup'       => max(0.0, $markup),
             'postage_step' => max(0.0, $step ?? $d['postage_step']),
             'postage_cap'  => max(0.0, $cap ?? $d['postage_cap']),
-            'postage_tracked' => max(0.0, $tracked ?? $d['postage_tracked']),
         ], false);
     }
 
@@ -175,7 +172,7 @@ final class OfferService
         $s       = $this->roles();
         $records = $this->ask(fn (): array => ModelDoor::shared()->records($s->node('offer')));
 
-        return $this->offers = Offers::of($this->field(...), $records, $this->numbers($records, array_values(array_filter([$s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), $this->field('offer_postage_tracked')]))));
+        return $this->offers = Offers::of($this->field(...), $records, $this->numbers($records, [$s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage')]));
     }
 
     public function offer(int $id): Offer
@@ -288,28 +285,25 @@ final class OfferService
         $count  = $this->inStock($material);
         $d      = self::defaults();
         $price  = $this->suggestedPrice($material);
-        $tracked = $this->field('offer_postage_tracked') > 0 ? $d['postage_tracked'] : null;
-        $text   = $this->compose($material, $title, $count, $price, $d['postage'], $tracked);
+        $methods = $this->field('offer_methods') > 0 ? $this->methodsFor($material) : [];
+        $postage = self::cheapest($this->methodsOf($methods)) ?? $d['postage'];
+        $text   = $this->compose($material, $title, $count, $price, $postage, $methods);
 
         $id = 0;
-        ModelDoor::inAct(function () use ($s, $material, $title, $text, $count, $d, $price, $tracked, &$id): void {
+        ModelDoor::inAct(function () use ($s, $material, $title, $text, $count, $postage, $price, $methods, &$id): void {
             $answer = $this->write([
                 ['op' => 'create_record', 'ref' => 'offer', 'node' => (string) $s->node('offer')],
                 ['op' => 'set_values', 'record' => '@offer', 'values' => [
                     (string) $s->field('label')          => $title,
                     (string) $s->field('offer_material') => (string) $material,
                     (string) $s->field('offer_text')     => $text,
-                ]],
+                ] + ($methods === [] ? [] : [(string) $this->field('offer_methods') => array_map('strval', $methods)])],
             ]);
             $id = (int) ($answer['refs']['offer'] ?? 0);
 
             if ($id > 0) {
                 $this->putNumber($id, $s->field('offer_count'), $count, 'unit_piece');
-                $this->putNumber($id, $s->field('offer_postage'), $d['postage'], 'currency_default');
-
-                if ($tracked !== null) {
-                    $this->putNumber($id, $this->field('offer_postage_tracked'), $tracked, 'currency_default');
-                }
+                $this->putNumber($id, $s->field('offer_postage'), $postage, 'currency_default');
 
                 if ($price !== null) {
                     $this->putNumber($id, $s->field('offer_price'), $price, 'currency_default');
@@ -363,7 +357,7 @@ final class OfferService
             throw SalesError::offerIncomplete('material');
         }
 
-        $text = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage, $offer->postageTracked);
+        $text = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage, $offer->methods);
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_text') => $text]]]);
         $this->offers = null;
     }
@@ -456,8 +450,8 @@ final class OfferService
             $offer->postage,
             $this->images((int) $offer->material),
             $offer->category,
-            $offer->postageTracked,
-            $offer->shippingPolicy,
+            array_map(static fn (array $m): array => ['name' => $m['name'], 'service' => $m['service'], 'carrier' => $m['carrier'], 'cost' => (float) ($m['cost'] ?? 0)],
+                array_values(array_filter($this->methodsOf($offer->methods), static fn (array $m): bool => $m['service'] !== ''))),
         )));
         $s        = $this->roles();
         $category = $s->find('fields', 'offer_category');
@@ -747,15 +741,220 @@ final class OfferService
         }
     }
 
+    // ── Shop S3: the shop window's catalogue ──
+
+    /**
+     * Shop S3 (wp_tax_shop, filter `taxmod_shop_catalog`): what runs at a channel, as products for the public shop window.
+     * Product = the revision the material was built from (else the material itself), variant = the material, buy links = its
+     * listed offers. Only listed offers with a channel address; costs as the offer text names them — the material's landed
+     * price and the consumables. Packing is never a line of its own (Stefan 01.12.); the shop folds it into the rest.
+     *
+     * @return list<array<string, mixed>> see wp_tax_shop README «Data contract»
+     */
+    public function shopCatalog(): array
+    {
+        if (! $this->canOffer()) {
+            return [];
+        }
+
+        $byMaterial = [];
+
+        foreach ($this->offers() as $offer) {
+            if ($offer->state() !== Offer::LISTED || $offer->material === null) {
+                continue;
+            }
+
+            try {
+                $channel = $this->channelOf($offer);
+            } catch (SalesError) {
+                continue;
+            }
+
+            $url = $channel->listingAddress($offer->listing);
+
+            if ($url !== '') {
+                $byMaterial[$offer->material][] = [$offer, $channel->label(), $url];
+            }
+        }
+
+        if ($byMaterial === []) {
+            return [];
+        }
+
+        $s        = $this->roles();
+        $label    = $s->field('label');
+        $find     = static fn (string $key): ?int => $s->find('fields', $key);
+        $chain    = $find('assembled_revision') !== null && $find('bare_board_revision') !== null && $find('board_revisions') !== null && $find('project_boards') !== null;
+        $things   = $this->valuesOf(array_keys($byMaterial));
+        $names    = $this->materialLabels(array_map(static fn (array $rows): Offer => $rows[0][0], $byMaterial));
+        $products = [];
+
+        foreach ($byMaterial as $material => $rows) {
+            $revision = $chain ? (int) ($things[$material][$find('assembled_revision')][0] ?? $things[$material][$find('bare_board_revision')][0] ?? 0) : 0;
+            $key      = $revision > 0 ? 'r' . $revision : 'm' . $material;
+
+            if (! isset($products[$key])) {
+                [$title, $post, $summary] = $revision > 0 ? $this->shopOrigin($revision) : ['', '', ''];
+                $products[$key]           = [
+                    'title'    => $title !== '' ? $title : ($names[$material] ?? '#' . $material),
+                    'summary'  => $summary,
+                    'post'     => $post,
+                    'image'    => $this->images($material)[0] ?? '',
+                    'variants' => [],
+                    'admin'    => [],
+                ];
+            }
+
+            $first     = $rows[0][0];
+            $costs     = [];
+            $unit      = $this->unitCost($material);
+            $consumed  = $this->consumables($material);
+
+            if ($unit !== null) {
+                $costs[] = ['kind' => 'material', 'label' => __('Material', 'taxmod-sales'), 'amount' => round($unit, 2)];
+            }
+
+            if ($consumed !== null) {
+                $costs[] = ['kind' => 'consumables', 'label' => __('Verbrauchsmaterial', 'taxmod-sales'), 'amount' => round($consumed, 2)];
+            }
+
+            $products[$key]['variants'][] = [
+                'id'        => $material,
+                'title'     => $names[$material] ?? '#' . $material,
+                'price'     => $first->price,
+                'postage'   => $first->postage,
+                'available' => (int) max(array_map(static fn (array $r): float => $r[0]->count, $rows)),
+                'offers'    => array_map(static fn (array $r): array => ['channel' => $r[1], 'url' => $r[2], 'quantity' => (int) $r[0]->count], $rows),
+                'costs'     => $costs,
+            ];
+            $products[$key]['admin'][] = ['label' => sprintf(__('Material %s', 'taxmod-sales'), $names[$material] ?? $material),
+                'url' => add_query_arg(['page' => 'taxmod-stock', 'tab' => 'material', 'thing' => $material, 'view' => 'bestand'], admin_url('admin.php'))];
+
+            foreach ($rows as [$offer]) {
+                $products[$key]['admin'][] = ['label' => sprintf(__('Angebot #%d', 'taxmod-sales'), $offer->id),
+                    'url' => add_query_arg(['page' => 'taxmod-lager-modul', 'module' => \TaxmodSales\WordPress\Admin\OffersPage::SLUG, 'offer' => $offer->id], admin_url('admin.php'))];
+            }
+        }
+
+        $out   = [];
+        $slugs = [];
+
+        foreach ($products as $product) {
+            $slug = sanitize_title($product['title']);
+
+            while ($slug === '' || isset($slugs[$slug])) {
+                $slug .= '-' . (count($slugs) + 1);
+            }
+
+            $slugs[$slug] = true;
+            $out[]        = ['slug' => $slug] + $product;
+        }
+
+        return $out;
+    }
+
+    /**
+     * A revision's shop face: «Project Revision» as title, its first published post and the post's excerpt (D-1690 chain:
+     * revision → board → project).
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private function shopOrigin(int $revision): array
+    {
+        $s       = $this->roles();
+        $find    = static fn (string $key): ?int => $s->find('fields', $key);
+        $board   = $this->ownerOf($revision, (int) $find('board_revisions'));
+        $project = $board > 0 ? $this->ownerOf($board, (int) $find('project_boards')) : 0;
+        $levels  = array_values(array_filter([$revision, $board, $project]));
+        $all     = $this->valuesOf($levels);
+        $label   = $s->field('label');
+        $name    = trim((string) ($all[$project][$label][0] ?? $all[$board][$label][0] ?? ''));
+        $rev     = trim((string) ($all[$revision][$label][0] ?? ''));
+        $title   = $name === '' ? $rev : ($rev === '' || str_contains($name, $rev) ? $name : $name . ' ' . $rev);
+        $posts   = $find('posts');
+        $address = $find('post_address');
+
+        if ($posts !== null && $address !== null) {
+            foreach ($levels as $level) {
+                foreach ($all[$level][$posts] ?? [] as $medium) {
+                    $url  = trim((string) ($this->valuesOf([(int) $medium])[(int) $medium][$address][0] ?? ''));
+                    $post = $url === '' ? 0 : url_to_postid($url);
+
+                    if ($post > 0 && get_post_status($post) === 'publish') {
+                        $p = get_post($post);
+
+                        return [$title, (string) get_permalink($post), OfferText::excerpt($p instanceof \WP_Post ? ($p->post_excerpt !== '' ? $p->post_excerpt : $p->post_content) : '')];
+                    }
+                }
+            }
+        }
+
+        return [$title, '', ''];
+    }
+
     // ── The facts of a text ──
 
     /** The text from the standard texts, filled with what the model knows of the material. */
-    private function compose(int $material, string $title, float $count, ?float $price, ?float $postage, ?float $postageTracked = null): string
+    /** @param list<int> $methods */
+    private function compose(int $material, string $title, float $count, ?float $price, ?float $postage, array $methods = []): string
     {
         [$description, $project, $repository] = $this->origin($material);
 
         return OfferText::compose($this->blocks(), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
-            $this->consumables($material), self::consumablesContents(), $postageTracked));
+            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods))));
+    }
+
+    // ── Shipping methods (Stefan 07.12.: rules preselect them, he ticks what he offers; the shipping module keeps them) ──
+
+    /** The shipping module's methods for other modules: `taxmod_shipping_methods` and `taxmod_shipping_methods_for`. */
+    public const SHIPPING_METHODS = 'taxmod_shipping_methods';
+    public const SHIPPING_METHODS_FOR = 'taxmod_shipping_methods_for';
+
+    /** @var array<int, array{name: string, service: string, carrier: string, cost: ?float}>|null */
+    private ?array $methods = null;
+
+    /** @return list<int> the methods the first holding shipping rule names for the material; [] without the shipping module */
+    private function methodsFor(int $material): array
+    {
+        $found = has_filter(self::SHIPPING_METHODS_FOR) ? apply_filters(self::SHIPPING_METHODS_FOR, null, ['thing' => $material]) : null;
+
+        return is_array($found) ? array_values(array_filter(array_map('intval', $found))) : [];
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return list<array{name: string, service: string, carrier: string, cost: ?float}> cheapest first, today's prices
+     */
+    public function methodsOf(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        if ($this->methods === null) {
+            $all           = has_filter(self::SHIPPING_METHODS) ? apply_filters(self::SHIPPING_METHODS, null, []) : null;
+            $this->methods = [];
+
+            foreach (is_array($all) ? $all : [] as $m) {
+                if (is_array($m) && (int) ($m['id'] ?? 0) > 0) {
+                    $this->methods[(int) $m['id']] = ['name' => (string) ($m['name'] ?? ''), 'service' => (string) ($m['service'] ?? ''), 'carrier' => (string) ($m['carrier'] ?? ''),
+                        'cost' => isset($m['price']) && is_numeric($m['price']) ? (float) $m['price'] : null];
+                }
+            }
+        }
+
+        $out = array_values(array_intersect_key($this->methods, array_flip($ids)));
+        usort($out, static fn (array $a, array $b): int => [$a['cost'] ?? PHP_FLOAT_MAX, $a['name']] <=> [$b['cost'] ?? PHP_FLOAT_MAX, $b['name']]);
+
+        return $out;
+    }
+
+    /** @param list<array{cost: ?float}> $methods */
+    private static function cheapest(array $methods): ?float
+    {
+        $costs = array_filter(array_column($methods, 'cost'), static fn (mixed $c): bool => $c !== null);
+
+        return $costs === [] ? null : (float) min($costs);
     }
 
     /** Stefan 06.12.: the stock's frozen calculation of a built board (D-1425) — its flat consumables per piece; null: none. */
@@ -1011,7 +1210,7 @@ final class OfferService
     {
         $s = $this->roles();
 
-        return array_values(array_filter([$s->field('label'), (int) $s->find('fields', 'offer_channel'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), $this->field('offer_postage_tracked'), $this->field('offer_shipping_policy'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
+        return array_values(array_filter([$s->field('label'), (int) $s->find('fields', 'offer_channel'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), $this->field('offer_methods'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
     }
 
     /** A role's field id, 0 for an optional one not set on this site. */
@@ -1044,6 +1243,8 @@ final class OfferService
      */
     private function write(array $changes): array
     {
+        delete_transient(Plugin::SHOP_CATALOG);
+
         return $this->ask(fn (): array => ModelDoor::shared()->write($changes));
     }
 
