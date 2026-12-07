@@ -95,4 +95,15 @@ final class OfferTest extends TestCase
         self::assertSame(3.90, OfferText::suggestedPrice(1.41, 0.50, 1.00));
         self::assertNull(OfferText::suggestedPrice(null, 0.50, 1.00));
     }
+
+    public function testConsumablesAreALineAndLowerTheProfit(): void
+    {
+        $v = OfferText::values('VB', '', '', '', 1.0, 5.9, 2.9, 2.0, 0.15, 1.5, 'Lötzinn, Strom');
+
+        self::assertSame('1,50 €', $v['verbrauch']);
+        self::assertSame('Lötzinn, Strom', $v['verbrauch_inhalt']);
+        self::assertSame('2,25 €', $v['gewinn']);
+        self::assertSame('', OfferText::values('VB', '', '', '', 1.0, 5.9, 2.9, 2.0, 0.15)['verbrauch']);
+        self::assertSame(4.90, OfferText::suggestedPrice(2.0, 0.15, 1.0, 1.5));
+    }
 }
