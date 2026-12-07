@@ -99,3 +99,9 @@ D-1260 in the modeller's decision log.
 ## AI disclosure
 
 This project is built with AI assistance. Stefan Fambach had the idea, wrote the concept and reviews and tests every change; the implementation (code and documentation) is written largely by Claude (Anthropic) via Claude Code.
+
+- **Shop S3 (catalogue for the shop window)**: the filter `taxmod_shop_catalog` answers the public shop window
+  ([wp_tax_shop](https://github.com/sfambach/wp_tax_shop)) with what runs at a channel: product = the revision the material was
+  built from (else the material), variant = the material, buy links = its listed offers with the channel's address, costs =
+  the material's landed price and the consumables (packing never on its own). Title «Project Revision», post and excerpt from
+  the D-1690 chain, picture from the material. Kept ten minutes (transient), forgotten on every write of an offer.
