@@ -737,6 +737,157 @@ final class OfferService
         }
     }
 
+    // ── Shop S3: the shop window's catalogue ──
+
+    /**
+     * Shop S3 (wp_tax_shop, filter `taxmod_shop_catalog`): what runs at a channel, as products for the public shop window.
+     * Product = the revision the material was built from (else the material itself), variant = the material, buy links = its
+     * listed offers. Only listed offers with a channel address; costs as the offer text names them — the material's landed
+     * price and the consumables. Packing is never a line of its own (Stefan 01.12.); the shop folds it into the rest.
+     *
+     * @return list<array<string, mixed>> see wp_tax_shop README «Data contract»
+     */
+    public function shopCatalog(): array
+    {
+        if (! $this->canOffer()) {
+            return [];
+        }
+
+        $byMaterial = [];
+
+        foreach ($this->offers() as $offer) {
+            if ($offer->state() !== Offer::LISTED || $offer->material === null) {
+                continue;
+            }
+
+            try {
+                $channel = $this->channelOf($offer);
+            } catch (SalesError) {
+                continue;
+            }
+
+            $url = $channel->listingAddress($offer->listing);
+
+            if ($url !== '') {
+                $byMaterial[$offer->material][] = [$offer, $channel->label(), $url];
+            }
+        }
+
+        if ($byMaterial === []) {
+            return [];
+        }
+
+        $s        = $this->roles();
+        $label    = $s->field('label');
+        $find     = static fn (string $key): ?int => $s->find('fields', $key);
+        $chain    = $find('assembled_revision') !== null && $find('bare_board_revision') !== null && $find('board_revisions') !== null && $find('project_boards') !== null;
+        $things   = $this->valuesOf(array_keys($byMaterial));
+        $names    = $this->materialLabels(array_map(static fn (array $rows): Offer => $rows[0][0], $byMaterial));
+        $products = [];
+
+        foreach ($byMaterial as $material => $rows) {
+            $revision = $chain ? (int) ($things[$material][$find('assembled_revision')][0] ?? $things[$material][$find('bare_board_revision')][0] ?? 0) : 0;
+            $key      = $revision > 0 ? 'r' . $revision : 'm' . $material;
+
+            if (! isset($products[$key])) {
+                [$title, $post, $summary] = $revision > 0 ? $this->shopOrigin($revision) : ['', '', ''];
+                $products[$key]           = [
+                    'title'    => $title !== '' ? $title : ($names[$material] ?? '#' . $material),
+                    'summary'  => $summary,
+                    'post'     => $post,
+                    'image'    => $this->images($material)[0] ?? '',
+                    'variants' => [],
+                    'admin'    => [],
+                ];
+            }
+
+            $first     = $rows[0][0];
+            $costs     = [];
+            $unit      = $this->unitCost($material);
+            $consumed  = $this->consumables($material);
+
+            if ($unit !== null) {
+                $costs[] = ['kind' => 'material', 'label' => __('Material', 'taxmod-sales'), 'amount' => round($unit, 2)];
+            }
+
+            if ($consumed !== null) {
+                $costs[] = ['kind' => 'consumables', 'label' => __('Verbrauchsmaterial', 'taxmod-sales'), 'amount' => round($consumed, 2)];
+            }
+
+            $products[$key]['variants'][] = [
+                'id'        => $material,
+                'title'     => $names[$material] ?? '#' . $material,
+                'price'     => $first->price,
+                'postage'   => $first->postage,
+                'available' => (int) max(array_map(static fn (array $r): float => $r[0]->count, $rows)),
+                'offers'    => array_map(static fn (array $r): array => ['channel' => $r[1], 'url' => $r[2], 'quantity' => (int) $r[0]->count], $rows),
+                'costs'     => $costs,
+            ];
+            $products[$key]['admin'][] = ['label' => sprintf(__('Material %s', 'taxmod-sales'), $names[$material] ?? $material),
+                'url' => add_query_arg(['page' => 'taxmod-stock', 'tab' => 'material', 'thing' => $material, 'view' => 'bestand'], admin_url('admin.php'))];
+
+            foreach ($rows as [$offer]) {
+                $products[$key]['admin'][] = ['label' => sprintf(__('Angebot #%d', 'taxmod-sales'), $offer->id),
+                    'url' => add_query_arg(['page' => 'taxmod-lager-modul', 'module' => \TaxmodSales\WordPress\Admin\OffersPage::SLUG, 'offer' => $offer->id], admin_url('admin.php'))];
+            }
+        }
+
+        $out   = [];
+        $slugs = [];
+
+        foreach ($products as $product) {
+            $slug = sanitize_title($product['title']);
+
+            while ($slug === '' || isset($slugs[$slug])) {
+                $slug .= '-' . (count($slugs) + 1);
+            }
+
+            $slugs[$slug] = true;
+            $out[]        = ['slug' => $slug] + $product;
+        }
+
+        return $out;
+    }
+
+    /**
+     * A revision's shop face: «Project Revision» as title, its first published post and the post's excerpt (D-1690 chain:
+     * revision → board → project).
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private function shopOrigin(int $revision): array
+    {
+        $s       = $this->roles();
+        $find    = static fn (string $key): ?int => $s->find('fields', $key);
+        $board   = $this->ownerOf($revision, (int) $find('board_revisions'));
+        $project = $board > 0 ? $this->ownerOf($board, (int) $find('project_boards')) : 0;
+        $levels  = array_values(array_filter([$revision, $board, $project]));
+        $all     = $this->valuesOf($levels);
+        $label   = $s->field('label');
+        $name    = trim((string) ($all[$project][$label][0] ?? $all[$board][$label][0] ?? ''));
+        $rev     = trim((string) ($all[$revision][$label][0] ?? ''));
+        $title   = $name === '' ? $rev : ($rev === '' || str_contains($name, $rev) ? $name : $name . ' ' . $rev);
+        $posts   = $find('posts');
+        $address = $find('post_address');
+
+        if ($posts !== null && $address !== null) {
+            foreach ($levels as $level) {
+                foreach ($all[$level][$posts] ?? [] as $medium) {
+                    $url  = trim((string) ($this->valuesOf([(int) $medium])[(int) $medium][$address][0] ?? ''));
+                    $post = $url === '' ? 0 : url_to_postid($url);
+
+                    if ($post > 0 && get_post_status($post) === 'publish') {
+                        $p = get_post($post);
+
+                        return [$title, (string) get_permalink($post), OfferText::excerpt($p instanceof \WP_Post ? ($p->post_excerpt !== '' ? $p->post_excerpt : $p->post_content) : '')];
+                    }
+                }
+            }
+        }
+
+        return [$title, '', ''];
+    }
+
     // ── The facts of a text ──
 
     /** The text from the standard texts, filled with what the model knows of the material. */
@@ -1034,6 +1185,8 @@ final class OfferService
      */
     private function write(array $changes): array
     {
+        delete_transient(Plugin::SHOP_CATALOG);
+
         return $this->ask(fn (): array => ModelDoor::shared()->write($changes));
     }
 
