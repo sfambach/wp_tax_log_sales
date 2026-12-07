@@ -41,7 +41,7 @@ final class OfferService
     /** D-1425: the frozen calculation of a built board at the stock; Fertigung: what the consumables cover (Stefan 06.12.). */
     private const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
     private const CONSUMABLES = 'taxmod_manufacturing_consumables';
-    /** D-xxxx: the stock's purchase price per piece in euro of lots (lot value, else its purchase's price). */
+    /** D-1728: the stock's purchase price per piece in euro of lots (lot value, else its purchase's price). */
     private const LOT_PRICES = 'taxmod_stock_lot_prices';
     private const POSTAGE = 2.90;
     private const PACKING = 0.15;
