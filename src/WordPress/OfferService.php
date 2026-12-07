@@ -41,6 +41,8 @@ final class OfferService
     /** D-1425: the frozen calculation of a built board at the stock; Fertigung: what the consumables cover (Stefan 06.12.). */
     private const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
     private const CONSUMABLES = 'taxmod_manufacturing_consumables';
+    /** D-xxxx: the stock's purchase price per piece in euro of lots (lot value, else its purchase's price). */
+    private const LOT_PRICES = 'taxmod_stock_lot_prices';
     private const POSTAGE = 2.90;
     private const PACKING = 0.15;
     private const MARKUP = 1.00;
@@ -282,7 +284,7 @@ final class OfferService
         $title  = (string) ($this->valuesOf([$material])[$material][$s->field('label')][0] ?? '');
         $count  = $this->inStock($material);
         $d      = self::defaults();
-        $price  = OfferText::suggestedPrice($this->unitCost($material), $d['packing'], $d['markup'], $this->consumables($material) ?? 0.0);
+        $price  = $this->suggestedPrice($material);
         $text   = $this->compose($material, $title, $count, $price, $d['postage']);
 
         $id = 0;
@@ -309,6 +311,39 @@ final class OfferService
         $this->offers = null;
 
         return $id;
+    }
+
+    /** Stefan 07.12. «nimm den EK»: the price a new offer of the material proposes (cost, packing, markup, consumables; ,90). */
+    public function suggestedPrice(int $material): ?float
+    {
+        $d = self::defaults();
+
+        return OfferText::suggestedPrice($this->unitCost($material), $d['packing'], $d['markup'], $this->consumables($material) ?? 0.0);
+    }
+
+    /**
+     * Stefan 07.12. «Knopf mit EK-Preis übernehmen»: an offer without a price gets the proposed one ({@see suggestedPrice()}). The
+     * text is left as he wrote it; «Text neu füllen» names the price. Taken back by typing another price (D-1611).
+     */
+    public function fillPrice(int $id): float
+    {
+        $this->guard();
+        $offer = $this->offer($id);
+
+        if ($offer->material === null) {
+            throw SalesError::offerIncomplete('material');
+        }
+
+        $price = $this->suggestedPrice($offer->material);
+
+        if ($price === null) {
+            throw SalesError::offerIncomplete('price');
+        }
+
+        ModelDoor::inAct(fn () => $this->putNumber($id, $this->roles()->field('offer_price'), $price, 'currency_default'));
+        $this->offers = null;
+
+        return $price;
     }
 
     /** Fills the text again from the standard texts and the offer's facts (price and postage as they stand now). */
@@ -794,11 +829,29 @@ final class OfferService
     }
 
     /**
-     * The material's cost per piece (his rule: name the real costs): the mean landed price of the purchases its lots in stock
-     * came from. Null when none is known.
+     * The material's cost per piece (his rule: name the real costs), consumables not counted in. A built board: its frozen
+     * calculation (D-1425) less its consumables. Else (Stefan 07.12. «nimm den EK») the mean purchase price in euro of its lots in
+     * stock as the stock prices them — the lot's own value, else its purchase's price. Without that filter: the mean landed price
+     * of the purchases. Null when none is known.
      */
     private function unitCost(int $material): ?float
     {
+        $breakdown = has_filter(self::COST_BREAKDOWN) ? apply_filters(self::COST_BREAKDOWN, null, ['thing' => $material]) : null;
+
+        if (is_array($breakdown) && is_numeric($breakdown['total'] ?? null) && (float) $breakdown['total'] > 0) {
+            return max(0.0, (float) $breakdown['total'] - (float) ($breakdown['consumables']['amount'] ?? 0));
+        }
+
+        $lots = has_filter(SalesService::LOTS_OF) ? apply_filters(SalesService::LOTS_OF, null, ['materials' => [$material]]) : null;
+        $lots = is_array($lots) ? array_map('intval', array_keys((array) ($lots[$material] ?? []))) : [];
+
+        if (has_filter(self::LOT_PRICES)) {
+            $answer = $lots === [] ? [] : apply_filters(self::LOT_PRICES, null, ['lots' => $lots]);
+            $prices = is_array($answer) ? array_filter(array_map('floatval', $answer), static fn (float $p): bool => $p > 0) : [];
+
+            return $prices === [] ? null : array_sum($prices) / count($prices);
+        }
+
         $s = $this->roles();
 
         foreach (['lot_purchase', 'purchase_landed_price'] as $key) {
@@ -807,8 +860,6 @@ final class OfferService
             }
         }
 
-        $lots      = has_filter(SalesService::LOTS_OF) ? apply_filters(SalesService::LOTS_OF, null, ['materials' => [$material]]) : null;
-        $lots      = is_array($lots) ? array_map('intval', array_keys((array) ($lots[$material] ?? []))) : [];
         $purchases = [];
 
         foreach ($this->valuesOf($lots) as $values) {
