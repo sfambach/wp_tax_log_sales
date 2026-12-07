@@ -21,11 +21,11 @@ final class Offers
     /**
      * Optional on top: the eBay category kept at the offer (without it eBay suggests one each time), the order of the blocks
      * (without it their age), where a project names its repository (a text or an address), and the offer's channel (Shop S2,
-     * a company, D-1487; none = eBay). The closure handed to
+     * a company, D-1487; none = eBay), the postage with tracking and the shipping policy (Stefan 07.12.). The closure handed to
      * {@see self::of()} answers 0 for one that is not set.
      */
     public const OPTIONAL_ROLES = [
-        'fields' => ['offer_category', 'block_position', 'project_repository', 'offer_channel'],
+        'fields' => ['offer_category', 'block_position', 'project_repository', 'offer_channel', 'offer_postage_tracked', 'offer_shipping_policy'],
     ];
 
     /**
@@ -55,6 +55,8 @@ final class Offers
                 $first('offer_ebay_offer'),
                 $first('offer_listing'),
                 ((int) $first('offer_channel')) ?: null,
+                $number('offer_postage_tracked'),
+                $first('offer_shipping_policy'),
             );
         }
 

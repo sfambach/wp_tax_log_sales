@@ -15,6 +15,8 @@ final class ChannelOffer
         public readonly ?float $postage,
         public readonly array $images,
         public readonly string $category,
+        public readonly ?float $postageTracked = null,
+        public readonly string $shippingPolicy = '',
     ) {
     }
 
@@ -30,6 +32,8 @@ final class ChannelOffer
             'postage'  => $this->postage,
             'images'   => $this->images,
             'category' => $this->category,
+            'postage_tracked' => $this->postageTracked,
+            'shipping_policy' => $this->shippingPolicy,
         ];
     }
 }

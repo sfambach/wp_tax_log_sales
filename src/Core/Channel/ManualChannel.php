@@ -84,6 +84,11 @@ final class ManualChannel implements Channel
         return preg_match('~^https://~i', $listing) === 1 ? $listing : '';
     }
 
+    public function shippingPolicies(): array
+    {
+        return [];
+    }
+
     public function text(string $text): string
     {
         return BBCode::of($text);

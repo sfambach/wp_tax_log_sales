@@ -36,12 +36,13 @@ final class OfferService
     public const END = 'taxmod_ebay_listing_end';
     public const DELETE = 'taxmod_ebay_listing_delete';
 
-    /** The defaults of a new offer: postage of a board with tracking (D-984) and his packing estimate (2026-12-04). */
+    /** The defaults of a new offer: postage (D-984), with tracking (Stefan 07.12.) and his packing estimate (2026-12-04). */
     public const DEFAULTS = 'taxmod_sales_offer_defaults';
     /** D-1425: the frozen calculation of a built board at the stock; Fertigung: what the consumables cover (Stefan 06.12.). */
     private const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
     private const CONSUMABLES = 'taxmod_manufacturing_consumables';
     private const POSTAGE = 2.90;
+    private const POSTAGE_TRACKED = 2.90;
     private const PACKING = 0.15;
     private const MARKUP = 1.00;
     /** Shop-Konzept «Versandstaffel»: +0,30 € per further article, at most 5,90 €. */
@@ -123,7 +124,7 @@ final class OfferService
         }
     }
 
-    /** @return array{postage: float, packing: float, markup: float, postage_step: float, postage_cap: float} */
+    /** @return array{postage: float, packing: float, markup: float, postage_step: float, postage_cap: float, postage_tracked: float} */
     public static function defaults(): array
     {
         $stored = get_option(self::DEFAULTS, []);
@@ -136,10 +137,11 @@ final class OfferService
             'markup'       => $num('markup', self::MARKUP),
             'postage_step' => $num('postage_step', self::POSTAGE_STEP),
             'postage_cap'  => $num('postage_cap', self::POSTAGE_CAP),
+            'postage_tracked' => $num('postage_tracked', self::POSTAGE_TRACKED),
         ];
     }
 
-    public static function saveDefaults(float $postage, float $packing, float $markup, ?float $step = null, ?float $cap = null): void
+    public static function saveDefaults(float $postage, float $packing, float $markup, ?float $step = null, ?float $cap = null, ?float $tracked = null): void
     {
         $d = self::defaults();
         update_option(self::DEFAULTS, [
@@ -148,6 +150,7 @@ final class OfferService
             'markup'       => max(0.0, $markup),
             'postage_step' => max(0.0, $step ?? $d['postage_step']),
             'postage_cap'  => max(0.0, $cap ?? $d['postage_cap']),
+            'postage_tracked' => max(0.0, $tracked ?? $d['postage_tracked']),
         ], false);
     }
 
@@ -170,7 +173,7 @@ final class OfferService
         $s       = $this->roles();
         $records = $this->ask(fn (): array => ModelDoor::shared()->records($s->node('offer')));
 
-        return $this->offers = Offers::of($this->field(...), $records, $this->numbers($records, [$s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage')]));
+        return $this->offers = Offers::of($this->field(...), $records, $this->numbers($records, array_values(array_filter([$s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), $this->field('offer_postage_tracked')]))));
     }
 
     public function offer(int $id): Offer
@@ -283,10 +286,11 @@ final class OfferService
         $count  = $this->inStock($material);
         $d      = self::defaults();
         $price  = OfferText::suggestedPrice($this->unitCost($material), $d['packing'], $d['markup'], $this->consumables($material) ?? 0.0);
-        $text   = $this->compose($material, $title, $count, $price, $d['postage']);
+        $tracked = $this->field('offer_postage_tracked') > 0 ? $d['postage_tracked'] : null;
+        $text   = $this->compose($material, $title, $count, $price, $d['postage'], $tracked);
 
         $id = 0;
-        ModelDoor::inAct(function () use ($s, $material, $title, $text, $count, $d, $price, &$id): void {
+        ModelDoor::inAct(function () use ($s, $material, $title, $text, $count, $d, $price, $tracked, &$id): void {
             $answer = $this->write([
                 ['op' => 'create_record', 'ref' => 'offer', 'node' => (string) $s->node('offer')],
                 ['op' => 'set_values', 'record' => '@offer', 'values' => [
@@ -300,6 +304,10 @@ final class OfferService
             if ($id > 0) {
                 $this->putNumber($id, $s->field('offer_count'), $count, 'unit_piece');
                 $this->putNumber($id, $s->field('offer_postage'), $d['postage'], 'currency_default');
+
+                if ($tracked !== null) {
+                    $this->putNumber($id, $this->field('offer_postage_tracked'), $tracked, 'currency_default');
+                }
 
                 if ($price !== null) {
                     $this->putNumber($id, $s->field('offer_price'), $price, 'currency_default');
@@ -320,7 +328,7 @@ final class OfferService
             throw SalesError::offerIncomplete('material');
         }
 
-        $text = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage);
+        $text = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage, $offer->postageTracked);
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_text') => $text]]]);
         $this->offers = null;
     }
@@ -413,6 +421,8 @@ final class OfferService
             $offer->postage,
             $this->images((int) $offer->material),
             $offer->category,
+            $offer->postageTracked,
+            $offer->shippingPolicy,
         )));
         $s        = $this->roles();
         $category = $s->find('fields', 'offer_category');
@@ -705,12 +715,12 @@ final class OfferService
     // ── The facts of a text ──
 
     /** The text from the standard texts, filled with what the model knows of the material. */
-    private function compose(int $material, string $title, float $count, ?float $price, ?float $postage): string
+    private function compose(int $material, string $title, float $count, ?float $price, ?float $postage, ?float $postageTracked = null): string
     {
         [$description, $project, $repository] = $this->origin($material);
 
         return OfferText::compose($this->blocks(), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
-            $this->consumables($material), self::consumablesContents()));
+            $this->consumables($material), self::consumablesContents(), $postageTracked));
     }
 
     /** Stefan 06.12.: the stock's frozen calculation of a built board (D-1425) — its flat consumables per piece; null: none. */
@@ -950,7 +960,7 @@ final class OfferService
     {
         $s = $this->roles();
 
-        return array_values(array_filter([$s->field('label'), (int) $s->find('fields', 'offer_channel'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
+        return array_values(array_filter([$s->field('label'), (int) $s->find('fields', 'offer_channel'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), $this->field('offer_postage_tracked'), $this->field('offer_shipping_policy'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
     }
 
     /** A role's field id, 0 for an optional one not set on this site. */

@@ -48,6 +48,13 @@ interface Channel
     /** Where the listing can be seen, '' when unknown. A link from the logistics, never from the offer's text. */
     public function listingAddress(string $listing): string;
 
+    /**
+     * The channel's shipping policies to name at an offer (Stefan 07.12.); empty when it has none or cannot tell.
+     *
+     * @return list<array{name: string, services: list<string>, default: bool}>
+     */
+    public function shippingPolicies(): array;
+
     /** The offer's text as the channel takes it (eBay: the eBay module makes HTML itself; forums: BBCode). */
     public function text(string $text): string;
 }

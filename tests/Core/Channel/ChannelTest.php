@@ -84,4 +84,17 @@ final class ChannelTest extends TestCase
         self::assertSame(4711, $offers[1]->company);
         self::assertFalse($offers[1]->isOut());
     }
+
+    /** Stefan 07.12.: the buyer chooses Großbrief or tracking; the shipping policy is named per offer. */
+    public function testOfferCarriesTrackedPostageAndShippingPolicyToTheChannel(): void
+    {
+        $f      = ['label' => 1, 'offer_postage' => 5, 'offer_postage_tracked' => 13, 'offer_shipping_policy' => 14];
+        $offer  = Offers::of(static fn (string $role): int => $f[$role] ?? 0, [10 => [1 => ['A'], 14 => [' Platine ']]], [10 => [5 => 1.8, 13 => 2.9]])[0];
+        self::assertSame([1.8, 2.9, 'Platine'], [$offer->postage, $offer->postageTracked, $offer->shippingPolicy]);
+
+        $args = (new ChannelOffer(5, 'T', 'x', 1, 9.9, 1.8, [], '', 2.9, 'Platine'))->toArgs();
+        self::assertSame([1.8, 2.9, 'Platine'], [$args['postage'], $args['postage_tracked'], $args['shipping_policy']]);
+        self::assertNull((new ChannelOffer(5, 'T', 'x', 1, 9.9, 2.9, [], ''))->toArgs()['postage_tracked']);
+        self::assertSame([], ManualChannel::named('AmiBay')->shippingPolicies());
+    }
 }

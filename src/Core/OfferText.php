@@ -14,7 +14,7 @@ namespace TaxmodSales\Core;
 final class OfferText
 {
     /** The placeholders a block may use, for the hint beside the blocks. */
-    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn'];
+    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn', 'porto_tracking'];
 
     /**
      * Stefan 05.12. (card «Kosten + Aufschlag, auf ,90»): the price a new offer proposes — landed cost per piece, packing and a
@@ -74,7 +74,7 @@ final class OfferText
      *
      * @return array<string, string>
      */
-    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = ''): array
+    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', ?float $postageTracked = null): array
     {
         $euro   = static fn (?float $v): string => $v === null ? '' : number_format($v, 2, ',', '.') . ' €';
         $use    = $consumables !== null && $consumables > 0 ? $consumables : null;
@@ -93,6 +93,7 @@ final class OfferText
             'verbrauch'    => $euro($use),
             'verbrauch_inhalt' => $use === null ? '' : trim($contents),
             'gewinn'       => $euro($profit),
+            'porto_tracking' => $euro($postageTracked),
         ];
     }
 

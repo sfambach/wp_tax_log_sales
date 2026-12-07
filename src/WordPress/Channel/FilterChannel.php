@@ -101,6 +101,18 @@ final class FilterChannel implements Channel
         return $listing === '' || $this->address === '' ? '' : sprintf($this->address, rawurlencode($listing));
     }
 
+    /** `<prefix>shipping_policies`; a failure reads as none, the list is only a help at the offer. */
+    public function shippingPolicies(): array
+    {
+        if (! has_filter($this->prefix . 'shipping_policies')) {
+            return [];
+        }
+
+        $answer = apply_filters($this->prefix . 'shipping_policies', null, []);
+
+        return is_array($answer) ? array_values(array_filter($answer, 'is_array')) : [];
+    }
+
     public function text(string $text): string
     {
         return $text;
