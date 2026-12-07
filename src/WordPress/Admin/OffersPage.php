@@ -128,6 +128,7 @@ final class OffersPage
                     'defaults' => $this->saveDefaults($here),
                     'save'     => $this->then(fn () => $this->service->save($id, is_array($_POST['offer_fields'] ?? null) ? wp_unslash($_POST['offer_fields']) : []), $here('saved', $id)),
                     'refill'   => $this->then(fn () => $this->service->refill($id), $here('refilled', $id)),
+                    'price'    => $here('priced', $id, (int) round($this->service->fillPrice($id) * 100)),
                     'prepare'  => $this->then(fn () => $this->service->prepare($id), $here('prepared', 0, 1)),
                     'publish'  => $here('published', 0, (int) ($this->service->publish($id, sanitize_text_field(wp_unslash((string) ($_POST['entered'] ?? '')))) !== '')),
                     'reconcile' => $this->reconciled($here),
@@ -447,7 +448,7 @@ final class OffersPage
             . esc_html(sprintf(__('Kanal: %1$s · Stand: %2$s', 'taxmod-sales'), $at, $names[$offer->state()]))
             . ($address === '' ? '' : ' · <a href="' . esc_url($address) . '" target="_blank" rel="noopener">' . esc_html(sprintf(__('bei %s ansehen', 'taxmod-sales'), $at)) . '</a>') . '</p>'
             . ($offending === [] ? '' : '<div class="notice notice-error inline"><p>' . esc_html(sprintf(__('%s erlaubt keine Adressen im Angebot (D-1690):', 'taxmod-sales'), $at)) . ' <code>' . esc_html(implode(', ', $offending)) . '</code></p></div>')
-            . ($missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Für %1$s fehlt noch: %2$s', 'taxmod-sales'), $at, implode(', ', array_map(self::missingName(...), $missing)))) . '</p></div>')
+            . ($missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Für %1$s fehlt noch: %2$s', 'taxmod-sales'), $at, implode(', ', array_map(self::missingName(...), $missing)))) . '</p>' . $this->priceButton($offer) . '</div>')
             . '<form method="post" id="' . esc_attr($form) . '" class="taxmod-offer-form" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'save', 'offer' => $offer->id, 'editing' => 1])
             . ListPage::form($this->service->controls($offer->id, $form))
@@ -457,6 +458,20 @@ final class OffersPage
             . ' ' . $this->buttons($offer, '') . '</p>'
             . '<h3>' . esc_html__('Vorschau', 'taxmod-sales') . '</h3><div class="taxmod-offer-preview">' . self::preview($offer->text) . '</div>'
             . ($channel === null || $channel->automatic() ? '' : '<h3>' . esc_html(sprintf(__('Text für %s (BBCode)', 'taxmod-sales'), $at)) . '</h3>' . self::copyBox($channel->text($offer->text)));
+    }
+
+    /** Stefan 07.12.: an offer without a price takes the proposed one from the purchase price (EK) — grey with the reason when none is known. */
+    private function priceButton(Offer $offer): string
+    {
+        if ($offer->price !== null || $offer->state() !== Offer::DRAFT) {
+            return '';
+        }
+
+        $price = $offer->material === null ? null : $this->service->suggestedPrice($offer->material);
+        $label = $price === null ? __('Preis aus EK übernehmen', 'taxmod-sales') : sprintf(__('Preis aus EK übernehmen (%s €)', 'taxmod-sales'), number_format($price, 2, ',', '.'));
+
+        return '<p>' . $this->postButton(['do' => 'price', 'offer' => $offer->id, 'editing' => 1], $label, sprintf(__('Preis %s € (EK + Verpackung + Aufschlag, auf ,90) übernehmen?', 'taxmod-sales'), $price === null ? '?' : number_format($price, 2, ',', '.')),
+            'money-alt', true, $price === null ? __('Für das Material ist kein Einkaufspreis bekannt (Posten ohne Wert, Kauf ohne Preis).', 'taxmod-sales') : '') . '</p>';
     }
 
     /** The text as eBay will show it: paragraphs, **bold**, «- » lists — the same rules as the eBay module. */
@@ -540,6 +555,7 @@ final class OffersPage
             'defaults'  => __('Vorgaben gespeichert.', 'taxmod-sales'),
             'saved'     => __('Angebot gespeichert.', 'taxmod-sales'),
             'refilled'  => __('Text neu gefüllt.', 'taxmod-sales'),
+            'priced'    => sprintf(__('Preis aus EK übernommen: %s € – bitte prüfen, «Text neu füllen» nennt ihn im Text.', 'taxmod-sales'), number_format($n / 100, 2, ',', '.')),
             'prepared'  => sprintf(_n('%d Angebot vorbereitet.', '%d Angebote vorbereitet.', $n, 'taxmod-sales'), $n),
             'published' => __('Angebot eingestellt.', 'taxmod-sales'),
             'reconciled' => sprintf(_n('Abgleich: %d Angebot angepasst.', 'Abgleich: %d Angebote angepasst.', $n, 'taxmod-sales'), $n),
