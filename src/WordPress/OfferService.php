@@ -285,23 +285,25 @@ final class OfferService
         $count  = $this->inStock($material);
         $d      = self::defaults();
         $price  = $this->suggestedPrice($material);
-        $text   = $this->compose($material, $title, $count, $price, $d['postage']);
+        $methods = $this->field('offer_methods') > 0 ? $this->methodsFor($material) : [];
+        $postage = self::cheapest($this->methodsOf($methods)) ?? $d['postage'];
+        $text   = $this->compose($material, $title, $count, $price, $postage, $methods);
 
         $id = 0;
-        ModelDoor::inAct(function () use ($s, $material, $title, $text, $count, $d, $price, &$id): void {
+        ModelDoor::inAct(function () use ($s, $material, $title, $text, $count, $postage, $price, $methods, &$id): void {
             $answer = $this->write([
                 ['op' => 'create_record', 'ref' => 'offer', 'node' => (string) $s->node('offer')],
                 ['op' => 'set_values', 'record' => '@offer', 'values' => [
                     (string) $s->field('label')          => $title,
                     (string) $s->field('offer_material') => (string) $material,
                     (string) $s->field('offer_text')     => $text,
-                ]],
+                ] + ($methods === [] ? [] : [(string) $this->field('offer_methods') => array_map('strval', $methods)])],
             ]);
             $id = (int) ($answer['refs']['offer'] ?? 0);
 
             if ($id > 0) {
                 $this->putNumber($id, $s->field('offer_count'), $count, 'unit_piece');
-                $this->putNumber($id, $s->field('offer_postage'), $d['postage'], 'currency_default');
+                $this->putNumber($id, $s->field('offer_postage'), $postage, 'currency_default');
 
                 if ($price !== null) {
                     $this->putNumber($id, $s->field('offer_price'), $price, 'currency_default');
@@ -355,7 +357,7 @@ final class OfferService
             throw SalesError::offerIncomplete('material');
         }
 
-        $text = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage);
+        $text = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage, $offer->methods);
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_text') => $text]]]);
         $this->offers = null;
     }
@@ -448,6 +450,8 @@ final class OfferService
             $offer->postage,
             $this->images((int) $offer->material),
             $offer->category,
+            array_map(static fn (array $m): array => ['name' => $m['name'], 'service' => $m['service'], 'carrier' => $m['carrier'], 'cost' => (float) ($m['cost'] ?? 0)],
+                array_values(array_filter($this->methodsOf($offer->methods), static fn (array $m): bool => $m['service'] !== ''))),
         )));
         $s        = $this->roles();
         $category = $s->find('fields', 'offer_category');
@@ -891,12 +895,66 @@ final class OfferService
     // ── The facts of a text ──
 
     /** The text from the standard texts, filled with what the model knows of the material. */
-    private function compose(int $material, string $title, float $count, ?float $price, ?float $postage): string
+    /** @param list<int> $methods */
+    private function compose(int $material, string $title, float $count, ?float $price, ?float $postage, array $methods = []): string
     {
         [$description, $project, $repository] = $this->origin($material);
 
         return OfferText::compose($this->blocks(), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
-            $this->consumables($material), self::consumablesContents()));
+            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods))));
+    }
+
+    // ── Shipping methods (Stefan 07.12.: rules preselect them, he ticks what he offers; the shipping module keeps them) ──
+
+    /** The shipping module's methods for other modules: `taxmod_shipping_methods` and `taxmod_shipping_methods_for`. */
+    public const SHIPPING_METHODS = 'taxmod_shipping_methods';
+    public const SHIPPING_METHODS_FOR = 'taxmod_shipping_methods_for';
+
+    /** @var array<int, array{name: string, service: string, carrier: string, cost: ?float}>|null */
+    private ?array $methods = null;
+
+    /** @return list<int> the methods the first holding shipping rule names for the material; [] without the shipping module */
+    private function methodsFor(int $material): array
+    {
+        $found = has_filter(self::SHIPPING_METHODS_FOR) ? apply_filters(self::SHIPPING_METHODS_FOR, null, ['thing' => $material]) : null;
+
+        return is_array($found) ? array_values(array_filter(array_map('intval', $found))) : [];
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return list<array{name: string, service: string, carrier: string, cost: ?float}> cheapest first, today's prices
+     */
+    public function methodsOf(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        if ($this->methods === null) {
+            $all           = has_filter(self::SHIPPING_METHODS) ? apply_filters(self::SHIPPING_METHODS, null, []) : null;
+            $this->methods = [];
+
+            foreach (is_array($all) ? $all : [] as $m) {
+                if (is_array($m) && (int) ($m['id'] ?? 0) > 0) {
+                    $this->methods[(int) $m['id']] = ['name' => (string) ($m['name'] ?? ''), 'service' => (string) ($m['service'] ?? ''), 'carrier' => (string) ($m['carrier'] ?? ''),
+                        'cost' => isset($m['price']) && is_numeric($m['price']) ? (float) $m['price'] : null];
+                }
+            }
+        }
+
+        $out = array_values(array_intersect_key($this->methods, array_flip($ids)));
+        usort($out, static fn (array $a, array $b): int => [$a['cost'] ?? PHP_FLOAT_MAX, $a['name']] <=> [$b['cost'] ?? PHP_FLOAT_MAX, $b['name']]);
+
+        return $out;
+    }
+
+    /** @param list<array{cost: ?float}> $methods */
+    private static function cheapest(array $methods): ?float
+    {
+        $costs = array_filter(array_column($methods, 'cost'), static fn (mixed $c): bool => $c !== null);
+
+        return $costs === [] ? null : (float) min($costs);
     }
 
     /** Stefan 06.12.: the stock's frozen calculation of a built board (D-1425) — its flat consumables per piece; null: none. */
@@ -1152,7 +1210,7 @@ final class OfferService
     {
         $s = $this->roles();
 
-        return array_values(array_filter([$s->field('label'), (int) $s->find('fields', 'offer_channel'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
+        return array_values(array_filter([$s->field('label'), (int) $s->find('fields', 'offer_channel'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), $this->field('offer_methods'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
     }
 
     /** A role's field id, 0 for an optional one not set on this site. */

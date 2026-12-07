@@ -106,4 +106,14 @@ final class OfferTest extends TestCase
         self::assertSame('', OfferText::values('VB', '', '', '', 1.0, 5.9, 2.9, 2.0, 0.15)['verbrauch']);
         self::assertSame(4.90, OfferText::suggestedPrice(2.0, 0.15, 1.0, 1.5));
     }
+
+    /** Stefan 07.12.: {versandarten} names the methods offered with today's postage; without any, its line falls away. */
+    public function testShippingMethodsAreAPlaceholder(): void
+    {
+        $line = OfferText::methods([['name' => 'Großbrief', 'cost' => 1.8], ['name' => 'DPD', 'cost' => null]]);
+        self::assertSame('Großbrief 1,80 € · DPD', $line);
+        $block = "Versand: {versandarten}.\nBei mehreren Artikeln fasse ich zusammen.";
+        self::assertSame("Versand: Großbrief 1,80 € · DPD.\nBei mehreren Artikeln fasse ich zusammen.", OfferText::compose([$block], OfferText::values('T', '', '', '', 1, 9.0, 1.8, null, null, null, '', $line)));
+        self::assertSame('Bei mehreren Artikeln fasse ich zusammen.', OfferText::compose([$block], OfferText::values('T', '', '', '', 1, 9.0, 1.8, null, null)));
+    }
 }

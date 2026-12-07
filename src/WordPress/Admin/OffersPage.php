@@ -355,7 +355,7 @@ final class OffersPage
         return match ($offer->state()) {
             Offer::DRAFT => $this->postButton($f + ['do' => 'prepare'], sprintf(__('Bei %s vorbereiten', 'taxmod-sales'), $at), sprintf(__('«%1$s» bei %2$s unveröffentlicht anlegen?', 'taxmod-sales'), $offer->title, $at), 'cloud-upload', true, disabled: $no)
                 . $this->postButton($f + ['do' => 'remove'], __('Angebot löschen', 'taxmod-sales'), sprintf(__('Angebot «%s» löschen?', 'taxmod-sales'), $offer->title), ListPage::ICON_DELETE),
-            Offer::PREPARED => $this->postButton($f + ['do' => 'publish'], sprintf(__('Bei %s einstellen', 'taxmod-sales'), $at), self::publishQuestion($offer, $at), 'megaphone', true, disabled: $no)
+            Offer::PREPARED => $this->postButton($f + ['do' => 'publish'], sprintf(__('Bei %s einstellen', 'taxmod-sales'), $at), $this->publishQuestion($offer, $at), 'megaphone', true, disabled: $no)
                 . $this->postButton($f + ['do' => 'prepare'], sprintf(__('Bei %s aktualisieren', 'taxmod-sales'), $at), sprintf(__('Angebot bei %s mit dem aktuellen Stand überschreiben?', 'taxmod-sales'), $at), 'update', disabled: $no)
                 . $this->postButton($f + ['do' => 'withdraw'], sprintf(__('Bei %s zurücknehmen', 'taxmod-sales'), $at), sprintf(__('Das vorbereitete Angebot bei %s löschen? Hier bleibt es als Entwurf.', 'taxmod-sales'), $at), ListPage::ICON_UNDO, disabled: $no),
             Offer::LISTED => $this->postButton($f + ['do' => 'prepare'], sprintf(__('Bei %s aktualisieren', 'taxmod-sales'), $at), sprintf(__('Das laufende Angebot bei %s mit Text, Preis und Anzahl von hier überschreiben?', 'taxmod-sales'), $at), 'update', true, disabled: $no)
@@ -426,11 +426,15 @@ final class OffersPage
     }
 
     /** D-978: the question before listing names price, postage and quantity. */
-    private static function publishQuestion(Offer $offer, string $at): string
+    private function publishQuestion(Offer $offer, string $at): string
     {
+        // Stefan 07.12.: the shipping methods offered, each with today's postage; without any, the offer's postage.
+        $methods = OfferText::methods($this->service->methodsOf($offer->methods));
+        $postage = $methods !== '' ? $methods : ($offer->postage === null ? '—' : ListPage::money($offer->postage));
+
         /* translators: 1: title, 2: channel, 3: quantity, 4: price, 5: postage */
         return sprintf(__('«%1$s» jetzt bei %2$s einstellen? %3$s Stück zu %4$s, Versand %5$s.', 'taxmod-sales'), $offer->title, $at, ListPage::number($offer->count, 0),
-            ListPage::money((float) $offer->price), $offer->postage === null ? '—' : ListPage::money($offer->postage));
+            ListPage::money((float) $offer->price), $postage);
     }
 
     /** One offer: its fields with the modeller's controls, the text as eBay will show it, and what eBay would refuse. */

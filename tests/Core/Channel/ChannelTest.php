@@ -84,4 +84,16 @@ final class ChannelTest extends TestCase
         self::assertSame(4711, $offers[1]->company);
         self::assertFalse($offers[1]->isOut());
     }
+
+    /** Stefan 07.12.: the methods chosen at the offer go to the channel; the rules preselect them in the shipping module. */
+    public function testOfferCarriesItsShippingMethodsToTheChannel(): void
+    {
+        $f     = ['label' => 1, 'offer_methods' => 13];
+        $offer = Offers::of(static fn (string $role): int => $f[$role] ?? 0, [10 => [1 => ['A'], 13 => ['301', '302']]], [])[0];
+        self::assertSame([301, 302], $offer->methods);
+
+        $shipping = [['name' => 'Großbrief', 'service' => 'DE_DeutschePostBrief', 'carrier' => 'DeutschePost', 'cost' => 1.8]];
+        self::assertSame($shipping, (new ChannelOffer(5, 'T', 'x', 1, 9.9, 1.8, [], '', $shipping))->toArgs()['shipping']);
+        self::assertSame([], (new ChannelOffer(5, 'T', 'x', 1, 9.9, 2.9, [], ''))->toArgs()['shipping']);
+    }
 }

@@ -28,6 +28,8 @@ final class Offer
         public readonly string $ebayOffer,
         public readonly string $listing,
         public readonly ?int $company = null,
+        /** Stefan 07.12.: the shipping methods offered (records of «Versandarten»), preselected by the shipping rules. */
+        public readonly array $methods = [],
     ) {
     }
 
