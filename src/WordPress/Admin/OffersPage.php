@@ -29,9 +29,11 @@ final class OffersPage
     public const ACTION = 'taxmod_offers';
     public const BULK_PREPARE = 'taxmod_offers_bulk_prepare';
     public const BULK_END = 'taxmod_offers_bulk_end';
+    /** D-1611: «Vorbereiten» taken back for many, as the row's «Zurück zu Entwurf». */
+    public const BULK_WITHDRAW = 'taxmod_offers_bulk_withdraw';
 
     /** @var list<string> */
-    public const ACTIONS = [self::ACTION, self::BULK_PREPARE, self::BULK_END];
+    public const ACTIONS = [self::ACTION, self::BULK_PREPARE, self::BULK_END, self::BULK_WITHDRAW];
 
     private const NONCE = 'taxmod_offers';
     private const FORM = 'taxmod-offers-bulk';
@@ -112,6 +114,14 @@ final class OffersPage
                     array_walk($ticked, fn (int $o) => $this->service->prepare($o));
 
                     return $here('prepared', 0, count($ticked));
+                }
+
+                if ($action === self::BULK_WITHDRAW) {
+                    // From «Alle» the ticked rows may mix states: only prepared offers go back to draft.
+                    $prepared = array_values(array_filter($ticked, fn (int $o): bool => $this->service->offer($o)->state() === Offer::PREPARED));
+                    array_walk($prepared, fn (int $o) => $this->service->withdraw($o));
+
+                    return $here('withdrawn', 0, count($prepared));
                 }
 
                 if ($action === self::BULK_END) {
@@ -288,8 +298,8 @@ final class OffersPage
         $bulk   = match ($tab) {
             Offer::DRAFT  => [self::BULK_PREPARE => __('Vorbereiten', 'taxmod-sales')],
             Offer::LISTED => [self::BULK_END => __('Beenden', 'taxmod-sales')],
-            Offer::PREPARED => [],
-            default       => [self::BULK_PREPARE => __('Vorbereiten', 'taxmod-sales'), self::BULK_END => __('Beenden', 'taxmod-sales')],
+            Offer::PREPARED => [self::BULK_WITHDRAW => __('Zurück zu Entwurf', 'taxmod-sales')],
+            default       => [self::BULK_PREPARE => __('Vorbereiten', 'taxmod-sales'), self::BULK_WITHDRAW => __('Zurück zu Entwurf', 'taxmod-sales'), self::BULK_END => __('Beenden', 'taxmod-sales')],
         };
         $html   = '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
             . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, $count, '', true);
@@ -564,7 +574,7 @@ final class OffersPage
             'published' => __('Angebot eingestellt.', 'taxmod-sales'),
             'reconciled' => sprintf(_n('Abgleich: %d Angebot angepasst.', 'Abgleich: %d Angebote angepasst.', $n, 'taxmod-sales'), $n),
             'ended'     => sprintf(_n('%d Angebot beendet.', '%d Angebote beendet.', $n, 'taxmod-sales'), $n),
-            'withdrawn' => __('Angebot zurückgenommen.', 'taxmod-sales'),
+            'withdrawn' => $n === 0 ? __('Angebot zurückgenommen.', 'taxmod-sales') : sprintf(_n('%d Angebot zurück zu Entwurf.', '%d Angebote zurück zu Entwurf.', $n, 'taxmod-sales'), $n),
             'removed'   => __('Angebot gelöscht.', 'taxmod-sales'),
             default     => '',
         };

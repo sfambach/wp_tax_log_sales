@@ -654,6 +654,25 @@ final class SalesService
     }
 
     /**
+     * D-1611: «Zuordnung lösen» for the ticked sales — every item with a material and not booked forgets it, in one write.
+     *
+     * @param list<int> $ticked
+     * @return int how many items lost their material
+     */
+    public function unassignSales(array $ticked): int
+    {
+        $items = Sales::assignedOf($this->sales(), $ticked);
+
+        if ($items !== []) {
+            $relation = $this->roles()->field('item_material');
+            $this->modelWrite(array_map(static fn (int $id): array => ['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $relation => '']], $items));
+            $this->sales = null;
+        }
+
+        return count($items);
+    }
+
+    /**
      * Takes a sale's booking back (V1, V2: a Storno at the stock, nothing deleted): the goods issue
      * is cancelled, the items forget their lot. A lot recorded for it stays (D-1262: the piece is still there).
      */

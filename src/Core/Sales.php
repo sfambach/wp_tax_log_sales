@@ -147,6 +147,33 @@ final class Sales
     }
 
     /**
+     * D-1611: the items «Zuordnung lösen» takes back in the ticked sales — those with a material and not yet booked; a booked
+     * item keeps its material until its booking is taken back.
+     *
+     * @param list<Sale> $sales
+     * @param list<int>  $ticked
+     * @return list<int> item ids
+     */
+    public static function assignedOf(array $sales, array $ticked): array
+    {
+        $out = [];
+
+        foreach ($sales as $sale) {
+            if (! in_array($sale->id, $ticked, true)) {
+                continue;
+            }
+
+            foreach ($sale->items as $item) {
+                if ($item->material !== null && ! $item->isBooked()) {
+                    $out[] = $item->id;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * The sales whose stage stands only on the eBay page — what the one-time carry-over writes into their field (D-1528, Prüftor
      * condition 1: `taxmod_ebay_stages` is read only until then).
      *
