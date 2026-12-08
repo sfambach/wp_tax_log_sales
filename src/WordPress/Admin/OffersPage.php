@@ -107,29 +107,31 @@ final class OffersPage
 
             ListPage::nonce(self::NONCE);
             $ticked = array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
-            $here   = static fn (string $msg, int $offer = 0, int $n = 0): string => self::url(array_filter(['tab' => $tab, 'offer' => $offer, 'msg' => $msg, 'n' => $n]));
+            $here   = static fn (string $msg, int $offer = 0, int $n = 0, array $failed = []): string => self::url(array_filter(['tab' => $tab, 'offer' => $offer, 'msg' => $msg, 'n' => $n,
+                'err' => $failed['err'] ?? 0, 'why' => $failed['why'] ?? '']));
+            $each   = fn (array $ids, callable $work): array => Bulk::each($ids, $work, static fn (\Throwable $e): string => $e instanceof SalesError ? self::reason($e) : $e->getMessage());
 
             try {
                 if ($action === self::BULK_PREPARE) {
-                    array_walk($ticked, fn (int $o) => $this->service->prepare($o));
+                    $done = $each($ticked, fn (int $o) => $this->service->prepare($o));
 
-                    return $here('prepared', 0, count($ticked));
+                    return $here('prepared', 0, $done['ok'], $done);
                 }
 
                 if ($action === self::BULK_WITHDRAW) {
                     // From «Alle» the ticked rows may mix states: only prepared offers go back to draft.
                     $prepared = array_values(array_filter($ticked, fn (int $o): bool => $this->service->offer($o)->state() === Offer::PREPARED));
-                    array_walk($prepared, fn (int $o) => $this->service->withdraw($o));
+                    $done     = $each($prepared, fn (int $o) => $this->service->withdraw($o));
 
-                    return $here('withdrawn', 0, count($prepared));
+                    return $here('withdrawn', 0, $done['ok'], $done);
                 }
 
                 if ($action === self::BULK_END) {
                     // From «Alle» the ticked rows may mix states: only what runs at eBay ends.
                     $listed = array_values(array_filter($ticked, fn (int $o): bool => $this->service->offer($o)->state() === Offer::LISTED));
-                    array_walk($listed, fn (int $o) => $this->service->end($o));
+                    $done   = $each($listed, fn (int $o) => $this->service->end($o));
 
-                    return $here('ended', 0, count($listed));
+                    return $here('ended', 0, $done['ok'], $done);
                 }
 
                 return match (sanitize_key((string) ($_POST['do'] ?? ''))) {
@@ -579,7 +581,7 @@ final class OffersPage
             default     => '',
         };
 
-        return $text === '' ? '' : '<div class="notice notice-success inline"><p>' . esc_html($text) . '</p></div>';
+        return Bulk::notice() . ($text === '' || Bulk::nothingDone() ? '' : '<div class="notice notice-success inline"><p>' . esc_html($text) . '</p></div>');
     }
 
     /** @return array<string, string> */

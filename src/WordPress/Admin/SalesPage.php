@@ -87,14 +87,9 @@ final class SalesPage
             ListPage::nonce(self::NONCE);
 
             if ($action === self::BULK_BOOK) {
-                $booked = 0;
+                $done = $this->each($this->ticked(), fn (int $sale) => $this->service->book($sale));
 
-                foreach (array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))) as $sale) {
-                    $this->service->book($sale);
-                    $booked++;
-                }
-
-                return self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $booked]);
+                return self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $done['ok'], 'err' => $done['err'], 'why' => $done['why']]);
             }
 
             if ($action === self::BULK_UNASSIGN) {
@@ -108,9 +103,9 @@ final class SalesPage
 
                 // From «Alle» the ticked rows may mix states: only booked sales are taken back.
                 $booked = array_values(array_filter($this->ticked(), fn (int $id): bool => $this->service->sale($id)->state() === Sale::BOOKED));
-                array_walk($booked, fn (int $id) => $this->service->cancel($id, wp_get_current_user()->display_name));
+                $done   = $this->each($booked, fn (int $id) => $this->service->cancel($id, wp_get_current_user()->display_name));
 
-                return self::back(['tab' => $tab, 'msg' => 'cancelled', 'n' => count($booked)]);
+                return self::back(['tab' => $tab, 'msg' => 'cancelled', 'n' => $done['ok'], 'err' => $done['err'], 'why' => $done['why']]);
             }
 
             if ($action === self::BULK_ASSIGN) {
@@ -133,6 +128,15 @@ final class SalesPage
                 default  => ListPage::fail(__('Unbekannte Aktion.', 'taxmod-sales')),
             };
         }, $back);
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return array{ok: int, err: int, why: string}
+     */
+    private function each(array $ids, callable $work): array
+    {
+        return Bulk::each($ids, $work, static fn (\Throwable $e): string => $e->getMessage());
     }
 
     /** @return list<int> the ticked sales */
@@ -393,7 +397,7 @@ final class SalesPage
     {
         $n = absint($_GET['n'] ?? 0);
 
-        return match (sanitize_key((string) ($_GET['msg'] ?? ''))) {
+        return Bulk::notice() . match (Bulk::nothingDone() ? '' : sanitize_key((string) ($_GET['msg'] ?? ''))) {
             /* translators: %d: number of sold items */
             'assigned' => '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('Material an %d Artikel zugeordnet.', 'Material an %d Artikel zugeordnet.', $n, 'taxmod-sales'), $n)) . '</p></div>',
             /* translators: %d: number of sales */
