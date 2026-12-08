@@ -25,9 +25,12 @@ final class SalesPage
     public const ACTION = 'taxmod_sales';
     public const BULK_BOOK = 'taxmod_sales_bulk_book';
     public const BULK_ASSIGN = 'taxmod_sales_bulk_assign';
+    /** D-1611: the way back of «Zuordnen» and «Buchen» as bulk actions too. */
+    public const BULK_UNASSIGN = 'taxmod_sales_bulk_unassign';
+    public const BULK_CANCEL = 'taxmod_sales_bulk_cancel';
 
     /** @var list<string> the admin-post actions this page answers */
-    public const ACTIONS = [self::ACTION, self::BULK_BOOK, self::BULK_ASSIGN];
+    public const ACTIONS = [self::ACTION, self::BULK_BOOK, self::BULK_ASSIGN, self::BULK_UNASSIGN, self::BULK_CANCEL];
 
     private const NONCE = 'taxmod_sales';
     private const FORM = 'taxmod-sales-bulk';
@@ -94,6 +97,22 @@ final class SalesPage
                 return self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $booked]);
             }
 
+            if ($action === self::BULK_UNASSIGN) {
+                return self::back(['tab' => $tab, 'msg' => 'unassigned', 'n' => $this->service->unassignSales($this->ticked())]);
+            }
+
+            if ($action === self::BULK_CANCEL) {
+                if (! ListPage::mayAct($this->bulkActions(), self::BULK_CANCEL)) {
+                    ListPage::fail(__('Keine Berechtigung.', 'taxmod-sales'));
+                }
+
+                // From «Alle» the ticked rows may mix states: only booked sales are taken back.
+                $booked = array_values(array_filter($this->ticked(), fn (int $id): bool => $this->service->sale($id)->state() === Sale::BOOKED));
+                array_walk($booked, fn (int $id) => $this->service->cancel($id, wp_get_current_user()->display_name));
+
+                return self::back(['tab' => $tab, 'msg' => 'cancelled', 'n' => count($booked)]);
+            }
+
             if ($action === self::BULK_ASSIGN) {
                 return self::back(['tab' => $tab, 'msg' => 'assigned', 'n' => $this->bulkAssign()]);
             }
@@ -108,11 +127,41 @@ final class SalesPage
                 )]),
                 'book'     => self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $this->service->book(absint($_POST['sale'] ?? 0)) > 0 ? 1 : 0]),
                 'unassign' => $this->done(fn () => $this->service->unassign(absint($_POST['item'] ?? 0)), $tab, 'unassigned'),
+                'unassign_sale' => self::back(['tab' => $tab, 'msg' => 'unassigned', 'n' => $this->service->unassignSales([absint($_POST['sale'] ?? 0)])]),
                 // D-1693: taking a booking back is a Storno and asks its own right, the one its button is drawn with.
                 'cancel'   => ! current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? ListPage::fail(__('Keine Berechtigung.', 'taxmod-sales')) : $this->done(fn () => $this->service->cancel(absint($_POST['sale'] ?? 0), wp_get_current_user()->display_name), $tab, 'cancelled'),
                 default  => ListPage::fail(__('Unbekannte Aktion.', 'taxmod-sales')),
             };
         }, $back);
+    }
+
+    /** @return list<int> the ticked sales */
+    private function ticked(): array
+    {
+        return array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
+    }
+
+    /**
+     * The bar's actions for a tab: forward and its way back side by side (D-1611); «Alle» offers all of them.
+     *
+     * @return array<string, string|array{0: string, 1: string, 2?: string}>
+     */
+    private function bulkActions(string $tab = self::ALL): array
+    {
+        $book   = $this->service->canBook();
+        $all    = [
+            self::BULK_BOOK     => $book ? __('Buchen', 'taxmod-sales') : null,
+            self::BULK_UNASSIGN => [__('Zuordnung lösen', 'taxmod-sales'), \TaxmodSales\WordPress\SalesRights::SELL, __('Nicht gebuchte Artikel der gewählten Verkäufe verlieren ihr Material.', 'taxmod-sales')],
+            self::BULK_CANCEL   => $book ? [__('Buchung zurücknehmen', 'taxmod-sales'), \TaxmodSales\WordPress\SalesRights::CANCEL, __('Der Warenausgang der gewählten gebuchten Verkäufe wird storniert, nacherfasster Bestand bleibt liegen (D-1262).', 'taxmod-sales')] : null,
+        ];
+        $wanted = match ($tab) {
+            Sale::TO_ASSIGN => [self::BULK_UNASSIGN],
+            Sale::TO_BOOK   => [self::BULK_BOOK, self::BULK_UNASSIGN],
+            Sale::BOOKED    => [self::BULK_CANCEL],
+            default         => array_keys($all),
+        };
+
+        return array_filter(array_intersect_key($all, array_flip($wanted)), static fn ($a): bool => $a !== null);
     }
 
     /** The bulk action «Material zuordnen»: one material for the items without one in the ticked sales. */
@@ -164,7 +213,7 @@ final class SalesPage
     private function list(array $shown, string $tab): string
     {
         $count = sprintf(_n('%d Verkauf', '%d Verkäufe', count($shown), 'taxmod-sales'), count($shown));
-        $bulk  = $this->service->canBook() ? [self::BULK_BOOK => __('Buchen', 'taxmod-sales')] : [];
+        $bulk  = $this->bulkActions($tab);
         // The hidden field stands before the bar: list-head.js finds the bar only right above the table (one row).
         $html  = self::message() . '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
             . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, $count, '', true, $tab === Sale::BOOKED ? [] : $this->bulkAssignDialog());
@@ -183,7 +232,7 @@ final class SalesPage
                 esc_html($names[$sale->state()]),
             // His report 2026-11-17 «lädt ewigkeiten … und passiert nichts»: every item without a material drew the modeller's
             // material choice with all materials, for every sale on the page. The details come when the row opens (D-1147).
-            ], $this->bookButton($sale, $tab), ListPage::lazyDetails(self::DETAILS, ['sale' => (string) $sale->id, 'tab' => $tab]));
+            ], $this->unassignButton($sale, $tab) . $this->bookButton($sale, $tab), ListPage::lazyDetails(self::DETAILS, ['sale' => (string) $sale->id, 'tab' => $tab]));
         }
 
         if ($rows === '') {
@@ -287,6 +336,18 @@ final class SalesPage
             $body, 'action', self::BULK_ASSIGN, __('Zuordnen', 'taxmod-sales'), self::FORM)]];
     }
 
+    /** D-1611: the row's way back of «Zuordnen» — every item with a material and not booked forgets it. */
+    private function unassignButton(Sale $sale, string $tab): string
+    {
+        if (Sales::assignedOf([$sale], [$sale->id]) === []) {
+            return '';
+        }
+
+        /* translators: %s: the sale's number */
+        return $this->postButton(['do' => 'unassign_sale', 'sale' => $sale->id, 'tab' => $tab], __('Zuordnung lösen', 'taxmod-sales'),
+            sprintf(__('Material aller nicht gebuchten Artikel von Verkauf %s wieder entfernen?', 'taxmod-sales'), $sale->number), 'editor-unlink');
+    }
+
     private function bookButton(Sale $sale, string $tab): string
     {
         if (! $this->service->canBook()) {
@@ -336,8 +397,10 @@ final class SalesPage
             /* translators: %d: number of sold items */
             'assigned' => '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('Material an %d Artikel zugeordnet.', 'Material an %d Artikel zugeordnet.', $n, 'taxmod-sales'), $n)) . '</p></div>',
             /* translators: %d: number of sales */
-            'unassigned' => '<div class="notice notice-success inline"><p>' . esc_html__('Zuordnung gelöst.', 'taxmod-sales') . '</p></div>',
-            'cancelled'  => '<div class="notice notice-success inline"><p>' . esc_html__('Buchung zurückgenommen.', 'taxmod-sales') . '</p></div>',
+            /* translators: %d: number of sold items */
+            'unassigned' => '<div class="notice notice-success inline"><p>' . esc_html($n === 0 ? __('Zuordnung gelöst.', 'taxmod-sales') : sprintf(_n('Zuordnung an %d Artikel gelöst.', 'Zuordnung an %d Artikeln gelöst.', $n, 'taxmod-sales'), $n)) . '</p></div>',
+            /* translators: %d: number of sales */
+            'cancelled'  => '<div class="notice notice-success inline"><p>' . esc_html($n === 0 ? __('Buchung zurückgenommen.', 'taxmod-sales') : sprintf(_n('Buchung von %d Verkauf zurückgenommen.', 'Buchung von %d Verkäufen zurückgenommen.', $n, 'taxmod-sales'), $n)) . '</p></div>',
             'booked'   => '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('%d Verkauf gebucht.', '%d Verkäufe gebucht.', $n, 'taxmod-sales'), $n)) . '</p></div>',
             default    => '',
         };

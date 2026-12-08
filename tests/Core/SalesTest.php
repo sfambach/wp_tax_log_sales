@@ -55,6 +55,15 @@ final class SalesTest extends TestCase
         self::assertSame([], Sales::unassignedOf($sales, []));
     }
 
+    public function testTheBulkUnassignTakesOnlyAssignedItemsNotBooked(): void
+    {
+        $sales = self::sales();
+
+        self::assertSame([201], Sales::assignedOf($sales, [100, 101]), 'the booked item keeps its material');
+        self::assertSame([], Sales::assignedOf($sales, [100]));
+        self::assertSame([], Sales::assignedOf($sales, []));
+    }
+
     public function testTheBulkAssignRefusesASaleWithTwoArticlesWithoutMaterial(): void
     {
         $sales = Sales::of(static fn (string $role): int => self::S['fields'][$role], [
