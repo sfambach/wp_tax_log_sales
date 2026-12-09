@@ -249,13 +249,14 @@ final class OffersPage
             return '';
         }
 
-        $open = '<a href="' . esc_url(add_query_arg(['page' => 'taxmod', 'taxmod_node' => $this->service->blockNode()], admin_url('admin.php'))) . '" target="_blank" rel="noopener">'
-            . esc_html__('Angebotsbausteine bearbeiten', 'taxmod-sales') . '</a>';
+        // D-1666, Design-Crawl 09.12.: the blocks open on the logistics overview of their node (Gesamtbaum), never on the modeller's page.
+        $where = (string) apply_filters('taxmod_node_home', '', $this->service->blockNode(), 'taxmod-lager-modul');
+        $open  = $where === '' ? '' : \Taxmod\WordPress\Admin\Link::to($where, __('Angebotsbausteine bearbeiten', 'taxmod-sales'));
         $hint = '<p class="description">' . esc_html__('Platzhalter:', 'taxmod-sales') . ' <code>' . esc_html(implode(' ', array_map(static fn (string $p): string => '{' . $p . '}', OfferText::PLACEHOLDERS))) . '</code>. '
             . esc_html__('Eine Zeile, deren Platzhalter leer bleibt, fällt weg.', 'taxmod-sales') . '</p>';
 
         if ($count > 0) {
-            return '<p>' . esc_html(sprintf(_n('%d Angebotsbaustein', '%d Angebotsbausteine', $count, 'taxmod-sales'), $count)) . ' · ' . $open . '</p>' . $hint;
+            return '<p>' . esc_html(sprintf(_n('%d Angebotsbaustein', '%d Angebotsbausteine', $count, 'taxmod-sales'), $count)) . ($open === '' ? '' : ' · ' . $open) . '</p>' . $hint;
         }
 
         return '<div class="notice notice-info inline"><p>' . esc_html__('Noch keine Angebotsbausteine. Die abgestimmten Standardtexte anlegen?', 'taxmod-sales') . ' '
