@@ -2,6 +2,8 @@
 
 namespace TaxmodSales\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
@@ -235,7 +237,7 @@ final class OffersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="3">' . esc_html__('Nichts verkaufsbereit ohne Angebot. Verkaufsbereit wird Bestand in einer Verkaufsbox oder für ein Angebot reserviert.', 'taxmod-sales') . '</td></tr>';
         }
 
-        return ListPage::table([
+        return Table::list([
             [__('Material', 'taxmod-sales')],
             [__('Verkaufsbereit', 'taxmod-sales'), '12%'],
         ], $rows, '', false, '9em');
@@ -305,7 +307,7 @@ final class OffersPage
             default       => [self::BULK_PREPARE => __('Vorbereiten', 'taxmod-sales'), self::BULK_WITHDRAW => __('Zurück zu Entwurf', 'taxmod-sales'), self::BULK_END => __('Beenden', 'taxmod-sales')],
         };
         $html   = '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
-            . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, $count, '', true);
+            . Bar::bulk(self::FORM, self::NONCE, $bulk, $count, '', true);
         $labels = $this->service->materialLabels($shown);
         $names  = self::stateNames();
         $rows   = '';
@@ -329,7 +331,7 @@ final class OffersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="9">' . esc_html__('Keine Angebote.', 'taxmod-sales') . '</td></tr>';
         }
 
-        return $html . ListPage::table([
+        return $html . Table::list([
             [__('Titel', 'taxmod-sales')],
             [__('Kanal', 'taxmod-sales'), '9%'],
             [__('Material', 'taxmod-sales'), '18%'],

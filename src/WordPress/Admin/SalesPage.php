@@ -2,6 +2,8 @@
 
 namespace TaxmodSales\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
@@ -220,7 +222,7 @@ final class SalesPage
         $bulk  = $this->bulkActions($tab);
         // The hidden field stands before the bar: list-head.js finds the bar only right above the table (one row).
         $html  = self::message() . '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
-            . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, $count, '', true, $tab === Sale::BOOKED ? [] : $this->bulkAssignDialog());
+            . Bar::bulk(self::FORM, self::NONCE, $bulk, $count, '', true, $tab === Sale::BOOKED ? [] : $this->bulkAssignDialog());
         $rows  = '';
         $names = self::stateNames();
 
@@ -246,7 +248,7 @@ final class SalesPage
         // Live-Check 64 (30.11.): beside the navigation «Artikel» kept almost nothing — the default actions width (21em) took the row,
         // so the actions column is narrow. Ranked columns hid Käufer and Stand already at 1137 px (Live-Check 64b), so none here.
         // Live-Check 65: fixed em widths left «Artikel» 52 px at 1137 px; shares of the row leave it about half of it at any width.
-        return $html . ListPage::table([
+        return $html . Table::list([
             [__('Verkauft am', 'taxmod-sales'), '12%'],
             [__('Verkauf', 'taxmod-sales'), '16%'],
             [__('Käufer', 'taxmod-sales'), '14%'],
