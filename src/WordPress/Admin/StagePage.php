@@ -2,6 +2,8 @@
 
 namespace TaxmodSales\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\RecordPick;
 use TaxmodSales\Core\Packing;
@@ -278,7 +280,7 @@ final class StagePage
         // The hidden fields stand before the bar: list-head.js finds the bar only right above the table (one row).
         $html     = '<input type="hidden" name="stage" value="' . esc_attr($this->stage) . '" form="' . esc_attr(self::FORM) . '">' . $this->boxField(self::FORM)
             . ($canStage ? $this->stepForm() : '')
-            . ListPage::bulkBar(self::FORM, self::NONCE, $bulk, '', '', true);
+            . Bar::bulk(self::FORM, self::NONCE, $bulk, '', '', true);
         $rows     = '';
         [$free, $labels] = $this->whereFree($shown);
         $packing  = $this->stage === Stage::PACK && $this->service->canPack();
@@ -306,7 +308,7 @@ final class StagePage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('Keine Verkäufe in dieser Stufe.', 'taxmod-sales') . '</td></tr>';
         }
 
-        return $html . ListPage::table([
+        return $html . Table::list([
             [__('Verkauft am', 'taxmod-sales'), '8em'],
             [__('Verkauf', 'taxmod-sales'), '12em'],
             [__('Käufer', 'taxmod-sales'), '10em'],
