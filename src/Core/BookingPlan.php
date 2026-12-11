@@ -4,7 +4,8 @@ namespace TaxmodSales\Core;
 
 /**
  * Which lot each item of a sale leaves (D-1260): the oldest lot of its material that still holds the pieces; where none
- * does, a lot is recorded first («Nacherfassung», on the day of the sale) and the item leaves that one.
+ * does alone, the pieces leave several lots, oldest first, and only what no lot holds is recorded first («Nacherfassung», on
+ * the day of the sale) — so a sale of 2 from two lots of 1 books without a record (E27).
  *
  * ```mermaid
  * flowchart LR
@@ -35,7 +36,9 @@ final class BookingPlan
                 throw SalesError::noMaterial($item->label);
             }
 
-            $plan[] = ['item' => $item->id, 'material' => $item->material, 'count' => $item->count, 'lot' => self::take($lots, $item->material, $item->count)];
+            foreach (self::take($lots, $item->material, $item->count) as [$lot, $count]) {
+                $plan[] = ['item' => $item->id, 'material' => $item->material, 'count' => $count, 'lot' => $lot];
+            }
         }
 
         if ($plan === []) {
@@ -44,7 +47,9 @@ final class BookingPlan
 
         foreach ($sale->packing as $line) {
             if ($line->material > 0 && $line->count > 0) {
-                $plan[] = ['item' => 0, 'material' => $line->material, 'count' => $line->count, 'lot' => self::take($lots, $line->material, $line->count)];
+                foreach (self::take($lots, $line->material, $line->count) as [$lot, $count]) {
+                    $plan[] = ['item' => 0, 'material' => $line->material, 'count' => $count, 'lot' => $lot];
+                }
             }
         }
 
@@ -52,20 +57,42 @@ final class BookingPlan
     }
 
     /**
-     * The oldest lot that still holds the pieces, its rest lowered; null when none does.
+     * The oldest lot that still holds all the pieces; else the lots oldest first, each as far as it holds, and the rest with lot
+     * null (record it first). The rests are lowered.
      *
      * @param array<int, list<array{lot: int, rest: float}>> $lots
+     * @return list<array{0: int|null, 1: float}> lot → pieces
      */
-    private static function take(array &$lots, int $material, float $count): ?int
+    private static function take(array &$lots, int $material, float $count): array
     {
         foreach ($lots[$material] ?? [] as $i => $lot) {
             if ($lot['rest'] + 1e-9 >= $count) {
                 $lots[$material][$i]['rest'] -= $count;
 
-                return $lot['lot'];
+                return [[$lot['lot'], $count]];
             }
         }
 
-        return null;
+        $out = [];
+
+        foreach ($lots[$material] ?? [] as $i => $lot) {
+            if ($count <= 1e-9) {
+                break;
+            }
+
+            $part = min($count, $lot['rest']);
+
+            if ($part > 1e-9) {
+                $lots[$material][$i]['rest'] -= $part;
+                $count -= $part;
+                $out[] = [$lot['lot'], $part];
+            }
+        }
+
+        if ($count > 1e-9) {
+            $out[] = [null, $count];
+        }
+
+        return $out;
     }
 }

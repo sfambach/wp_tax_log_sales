@@ -99,6 +99,20 @@ final class SalesTest extends TestCase
         self::assertSame([['item' => 201, 'material' => 500, 'count' => 2.0, 'lot' => null]], BookingPlan::of($sale, []), 'no stock: record it first');
     }
 
+    public function testPiecesNoLotHoldsAloneLeaveSeveralLotsAndOnlyTheRestIsRecorded(): void
+    {
+        $sale = self::sales()[0];
+
+        self::assertSame([
+            ['item' => 201, 'material' => 500, 'count' => 1.0, 'lot' => 40],
+            ['item' => 201, 'material' => 500, 'count' => 1.0, 'lot' => 41],
+        ], BookingPlan::of($sale, [500 => [['lot' => 40, 'rest' => 1.0], ['lot' => 41, 'rest' => 1.0]]]), 'two lots of 1 (E27)');
+        self::assertSame([
+            ['item' => 201, 'material' => 500, 'count' => 1.0, 'lot' => 40],
+            ['item' => 201, 'material' => 500, 'count' => 1.0, 'lot' => null],
+        ], BookingPlan::of($sale, [500 => [['lot' => 40, 'rest' => 1.0]]]), 'only the missing piece is recorded');
+    }
+
     public function testASaleWithoutMaterialIsNotBooked(): void
     {
         $this->expectException(SalesError::class);
