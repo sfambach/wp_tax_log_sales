@@ -490,7 +490,7 @@ final class OffersPage
         $label = $price === null ? __('Preis aus EK übernehmen', 'taxmod-sales') : sprintf(__('Preis aus EK übernehmen (%s €)', 'taxmod-sales'), number_format($price, 2, ',', '.'));
 
         return '<p>' . $this->postButton(['do' => 'price', 'offer' => $offer->id, 'editing' => 1], $label, sprintf(__('Preis %s € (EK + Verpackung + Aufschlag, auf ,90) übernehmen?', 'taxmod-sales'), $price === null ? '?' : number_format($price, 2, ',', '.')),
-            'money-alt', true, $price === null ? __('Für das Material ist kein Einkaufspreis bekannt (Posten ohne Wert, Kauf ohne Preis).', 'taxmod-sales') : '') . '</p>';
+            'money-alt', true, $price === null ? __('Für das Material ist kein Einkaufspreis bekannt (Posten ohne Wert, Bestellposition ohne Preis).', 'taxmod-sales') : '') . '</p>';
     }
 
     /** The text as eBay will show it: paragraphs, **bold**, «- » lists — the same rules as the eBay module. */
