@@ -24,7 +24,8 @@ final class PackingTest extends TestCase
         self::assertSame([
             ['item' => 10, 'material' => 500, 'count' => 1.0, 'lot' => 40],
             ['item' => 0, 'material' => self::ENVELOPE, 'count' => 1.0, 'lot' => 50],
-            ['item' => 0, 'material' => self::BAG, 'count' => 2.0, 'lot' => null],
+            ['item' => 0, 'material' => self::BAG, 'count' => 1.0, 'lot' => 51],
+            ['item' => 0, 'material' => self::BAG, 'count' => 1.0, 'lot' => null],
         ], BookingPlan::of($sale, [500 => [['lot' => 40, 'rest' => 3.0]], self::ENVELOPE => [['lot' => 50, 'rest' => 10.0]], self::BAG => [['lot' => 51, 'rest' => 1.0]]]));
     }
 

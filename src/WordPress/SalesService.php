@@ -742,9 +742,18 @@ final class SalesService
                 'date'  => $sale->day(),
                 'title' => sprintf(__('Verkauf %s', 'taxmod-sales'), $sale->number),
             ]);
-            // D-1618: a packaging line (item 0) leaves with the issue; only the sold items remember their lot.
-            $this->modelWrite(array_values(array_map(static fn (array $line): array => ['op' => 'set_values', 'record' => (string) $line['item'], 'values' => [(string) $relation => (string) $line['lot']]],
-                array_filter($plan, static fn (array $line): bool => $line['item'] > 0))));
+            // D-1618: a packaging line (item 0) leaves with the issue; only the sold items remember their lot — the first one where
+            // the pieces left several (E27); the issue holds them all.
+            $first = [];
+
+            foreach ($plan as $line) {
+                if ($line['item'] > 0) {
+                    $first[$line['item']] ??= $line['lot'];
+                }
+            }
+
+            $this->modelWrite(array_values(array_map(static fn (int $item, int $lot): array => ['op' => 'set_values', 'record' => (string) $item, 'values' => [(string) $relation => (string) $lot]],
+                array_keys($first), $first)));
 
             return $issue;
         });
