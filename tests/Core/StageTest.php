@@ -63,6 +63,25 @@ final class StageTest extends TestCase
             Stage::counts($sales));
     }
 
+    /** Nacht-Review 12.12. (D-1611): the overview «Alle» steps each chosen sale from the stage it stands in. */
+    public function testTheChosenSalesAreGroupedByTheirOwnStageInProcessOrder(): void
+    {
+        $sales = self::sales(self::STAGE_FIELD, ['02-2' => 'packed']);
+
+        self::assertSame([Stage::SOLD => [102], Stage::PACK => [100], Stage::LABEL => [101]], Stage::grouped($sales, [100, 101, 102, 999]));
+        self::assertSame([Stage::PACK => [100]], Stage::grouped($sales, [100]), 'a stage without a chosen sale is left out');
+        self::assertSame([], Stage::grouped($sales, []));
+    }
+
+    /** Nacht-Review 12.12. (A12): a sale in the wrong state is refused with that state, never passed over in silence. */
+    public function testASaleInAnotherStateIsRefusedWithThatState(): void
+    {
+        $error = SalesError::saleState(Sale::TO_BOOK);
+
+        self::assertSame('sale_state', $error->reason);
+        self::assertSame(Sale::TO_BOOK, $error->detail);
+    }
+
     public function testTheStagesFollowEachOtherInTheOrderOfD1528(): void
     {
         self::assertSame(Stage::PROVIDE, Stage::next(Stage::SOLD));

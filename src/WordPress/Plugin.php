@@ -32,7 +32,7 @@ final class Plugin
      * the rights table with 0.2.237 (D-1585); every button through ListPage::button with 0.2.304 (R12, D-1661);
      * Bar, Table and StatusBar with 0.2.313 (D-1665).
      */
-    public const MIN_MODELLER = '0.2.313';
+    public const MIN_MODELLER = '0.2.382';
 
     /** D-1690: sale numbers → their items' instruction addresses, see {@see SalesService::instructionsOf()}. */
     public const INSTRUCTIONS = 'taxmod_sales_instructions';
@@ -131,6 +131,17 @@ final class Plugin
                     'render'   => static fn (): string => (new StagePage($stage))->render(),
                 ];
             }
+
+            // Nacht-Review 12.12. (D-1611): the overview over every stage, reached from «Alle» at the end of the process bar — no
+            // menu entry of its own.
+            $pages[] = [
+                'slug'       => StagePage::slug(StagePage::ALL),
+                'label'      => __('Alle Stufen', 'taxmod-sales'),
+                'area'       => 'outbound',
+                'capability' => SalesRights::SELL,
+                'hidden'     => true,
+                'render'     => static fn (): string => (new StagePage(StagePage::ALL))->render(),
+            ];
 
             return $pages;
         });
