@@ -8,6 +8,7 @@ use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\StatusBar;
 use TaxmodSales\Core\Sale;
 use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\SalesError;
@@ -64,7 +65,7 @@ final class SalesPage
         $counts = Sales::counts($sales);
         $names  = self::stateNames();
         $steps  = array_map(static fn (string $state): array => [$state, $names[$state], $counts[$state]], Sale::STATES);
-        $tabs   = ListPage::steps($steps, $tab, fn (string $slug): string => self::url(['tab' => $slug]), [], [self::ALL, __('Alle', 'taxmod-sales'), count($sales)]);
+        $tabs   = StatusBar::process($steps, $tab, fn (string $slug): string => self::url(['tab' => $slug]), [], [self::ALL, __('Alle', 'taxmod-sales'), count($sales)]);
         $tiles  = array_map(fn (string $state): Tile => new Tile($names[$state], self::url(['tab' => $state]), (string) $counts[$state], [],
             $counts[$state] === 0 ? TileTone::Empty : ($state === Sale::BOOKED ? TileTone::Normal : TileTone::Alert)), Sale::STATES);
         $shown  = array_values(array_filter($sales, static fn (Sale $sale): bool => $tab === self::ALL || $sale->state() === $tab));
