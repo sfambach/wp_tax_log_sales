@@ -8,6 +8,7 @@ use Taxmod\Core\Description\InputKind;
 use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\StatusBar;
 use TaxmodSales\Core\Channel\Channel;
 use TaxmodSales\Core\Offer;
 use TaxmodSales\Core\Offers;
@@ -80,7 +81,7 @@ final class OffersPage
         $counts = Offers::counts($offers);
         $names  = self::stateNames();
         $steps  = array_map(static fn (string $state): array => [$state, $names[$state], $counts[$state]], Offer::STATES);
-        $tabs   = ListPage::steps($steps, $tab, fn (string $slug): string => self::url(['tab' => $slug]), [], [self::ALL, __('Alle', 'taxmod-sales'), count($offers)]);
+        $tabs   = StatusBar::process($steps, $tab, fn (string $slug): string => self::url(['tab' => $slug]), [], [self::ALL, __('Alle', 'taxmod-sales'), count($offers)]);
         $tiles  = array_map(fn (string $state): Tile => new Tile($names[$state], self::url(['tab' => $state]), (string) $counts[$state], [],
             $counts[$state] === 0 ? TileTone::Empty : TileTone::Normal), Offer::STATES);
         [$ready, $readyNames] = $this->service->readyForShop($offers);

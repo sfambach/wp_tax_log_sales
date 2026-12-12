@@ -5,6 +5,7 @@ namespace TaxmodSales\WordPress\Admin;
 use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Admin\RecordPick;
 use TaxmodSales\Core\Packing;
 use TaxmodSales\Core\PackingLine;
@@ -80,7 +81,7 @@ final class StagePage
     }
 
     /**
-     * The process bar of the Warenausgang (D-1258, D-1523): `ListPage::steps` with the counts, each arrow its stage's screen.
+     * The process bar of the Warenausgang (D-1258, D-1523): `StatusBar::process` with the counts, each arrow its stage's screen.
      *
      * @param array<string, int>|null $counts null: not counted yet, the arrows without numbers
      */
@@ -88,7 +89,7 @@ final class StagePage
     {
         $names = self::names();
 
-        return ListPage::steps(array_map(static fn (string $stage): array => $counts === null ? [$stage, $names[$stage]] : [$stage, $names[$stage], (int) ($counts[$stage] ?? 0)], Stage::ALL),
+        return StatusBar::process(array_map(static fn (string $stage): array => $counts === null ? [$stage, $names[$stage]] : [$stage, $names[$stage], (int) ($counts[$stage] ?? 0)], Stage::ALL),
             $active, static fn (string $stage): string => self::url($stage));
     }
 
