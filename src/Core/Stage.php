@@ -52,6 +52,27 @@ final class Stage
     }
 
     /**
+     * The chosen sales by the stage each stands in, in process order (Nacht-Review 12.12., D-1611: the overview «Alle» steps
+     * every sale from its own stage).
+     *
+     * @param list<Sale> $sales
+     * @param list<int>  $ids
+     * @return array<string, list<int>> stage → sale ids; a stage without a chosen sale is left out
+     */
+    public static function grouped(array $sales, array $ids): array
+    {
+        $groups = array_fill_keys(self::ALL, []);
+
+        foreach ($sales as $sale) {
+            if (in_array($sale->id, $ids, true) && isset($groups[$sale->stage])) {
+                $groups[$sale->stage][] = $sale->id;
+            }
+        }
+
+        return array_filter($groups);
+    }
+
+    /**
      * How many sales stand in each stage — the one count the menu and the process bar read (D-1258, D-1528).
      *
      * @param list<Sale> $sales

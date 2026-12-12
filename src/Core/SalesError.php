@@ -27,6 +27,12 @@ final class SalesError extends \RuntimeException
         return new self('no_such_sale', (string) $sale, 'There is no sale ' . $sale . '.');
     }
 
+    /** Nacht-Review 12.12., A12: a bulk action over «Alle» meets a sale in another state — refused with the state as reason. */
+    public static function saleState(string $state): self
+    {
+        return new self('sale_state', $state, sprintf('Not possible while the sale is «%s».', $state));
+    }
+
     public static function noMaterial(string $item): self
     {
         return new self('no_material', $item, 'The sold item «' . $item . '» has no material yet.');
