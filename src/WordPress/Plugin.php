@@ -15,7 +15,8 @@ use TaxmodSales\WordPress\Admin\StagePage;
  */
 final class Plugin
 {
-    public const VERSION = '0.0.43';
+    /** One source: the number of the plugin file (TAXMOD_SALES_VERSION); a literal here stayed at 0.0.43 through five releases. */
+    public const VERSION = \TAXMOD_SALES_VERSION;
 
     /** The page's address, owned here so the boot names it without compiling the page (D-1187). */
     public const PAGE = 'taxmod-verkauf';
