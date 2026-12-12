@@ -4,6 +4,7 @@ namespace TaxmodSales\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\Table;
+use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Admin\RecordPick;
@@ -18,7 +19,8 @@ use TaxmodSales\WordPress\SalesService;
 
 /**
  * Logistik › Warenausgang › one stage (D-1528): the sales standing in it, the process bar over all stages, and the step on or
- * back. Every stage is a screen of its own; bar and menu read the same counts ({@see Stage::counts()}, D-1258).
+ * back. Every stage is a screen of its own; bar and menu read the same counts ({@see Stage::counts()}, D-1258). The view
+ * «Alle» closes the bar (Nacht-Review 12.12., D-1611): every sale with its stage, each stepped on or back from where it stands.
  *
  * @see /mnt/project-files/taxmod-warenausgang/konzept-vorschlag.md §2, §6
  */
@@ -34,6 +36,9 @@ final class StagePage
     /** @var list<string> the admin-post actions this page answers */
     public const ACTIONS = [self::ACTION, self::BULK_NEXT, self::BULK_BACK, self::CARRY_OVER, self::PACKING];
 
+    /** The overview over every stage (D-1611): no stage of the process, a view of this page — never stored at a sale. */
+    public const ALL = 'all';
+
     private const NONCE = 'taxmod_sales_stage';
     private const FORM = 'taxmod-sales-stage-bulk';
     private const STEP_FORM = 'taxmod-sales-stage-step';
@@ -41,7 +46,7 @@ final class StagePage
     /** The page address of a stage, owned here so the boot names it without compiling the page (D-1187). */
     public static function slug(string $stage): string
     {
-        return 'taxmod-wa-' . str_replace('_', '-', substr($stage, strlen('stage_')));
+        return $stage === self::ALL ? 'taxmod-wa-alle' : 'taxmod-wa-' . str_replace('_', '-', substr($stage, strlen('stage_')));
     }
 
     /** @var array<int, string>|null */
@@ -53,10 +58,10 @@ final class StagePage
 
     public function render(): string
     {
-        $names   = self::names();
+        $name    = $this->stage === self::ALL ? __('Alle Stufen', 'taxmod-sales') : self::names()[$this->stage];
         $page    = fn (string $html, string $bar = '', ?int $count = null): string => ListPage::page(
             /* translators: 1: stage, 2: number of sales in it */
-            $count === null ? $names[$this->stage] : sprintf(__('%1$s (%2$s)', 'taxmod-sales'), $names[$this->stage], ListPage::number($count, 0)),
+            $count === null ? $name : sprintf(__('%1$s (%2$s)', 'taxmod-sales'), $name, ListPage::number($count, 0)),
             [], [['html' => $html]], Plugin::VERSION, hint: self::hint($this->stage), tabs: $bar);
         $missing = $this->service->missingRoles();
 
@@ -68,12 +73,12 @@ final class StagePage
         try {
             $sales = $this->service->sales();
         } catch (SalesError $error) {
-            return $page('<div class="notice notice-error inline"><p>' . esc_html($error->getMessage()) . '</p></div>');
+            return $page('<div class="notice notice-error inline"><p>' . esc_html(SalesPage::reason($error)) . '</p></div>');
         }
 
         $counts = Stage::counts($sales);
         $bar    = self::bar($counts, $this->stage);
-        $shown  = array_values(array_filter($sales, fn (Sale $sale): bool => $sale->stage === $this->stage));
+        $shown  = array_values(array_filter($sales, fn (Sale $sale): bool => $this->stage === self::ALL || $sale->stage === $this->stage));
 
         // Stefan 20.11. 19:52 «das zugestellt könnte in den seiten kopf noch integriert werden»: the stage and its count are the page's
         // own heading, no second head above the list.
@@ -89,8 +94,10 @@ final class StagePage
     {
         $names = self::names();
 
+        // Nacht-Review 12.12. (D-1611): «Alle» closes the bar — the overview in which every step can be taken back too.
         return StatusBar::process(array_map(static fn (string $stage): array => $counts === null ? [$stage, $names[$stage]] : [$stage, $names[$stage], (int) ($counts[$stage] ?? 0)], Stage::ALL),
-            $active, static fn (string $stage): string => self::url($stage));
+            $active, static fn (string $stage): string => self::url($stage), [],
+            $counts === null ? [self::ALL, __('Alle', 'taxmod-sales')] : [self::ALL, __('Alle', 'taxmod-sales'), (int) array_sum($counts)]);
     }
 
     /**
@@ -112,7 +119,7 @@ final class StagePage
                 try {
                     $carried = $this->service->carryOver();
                 } catch (SalesError $error) {
-                    ListPage::fail($error->getMessage());
+                    ListPage::fail(SalesPage::reason($error));
                 }
 
                 return add_query_arg(['msg' => 'carried', 'n' => $carried], self::url($stage ?? Stage::SOLD));
@@ -131,25 +138,45 @@ final class StagePage
             // A row button says way and sale in one value («next:<id>»): all rows share one form outside the table.
             [$way, $sale] = array_pad(explode(':', sanitize_text_field(wp_unslash((string) ($_POST['do'] ?? ''))), 2), 2, '');
             $forward      = $action === self::BULK_NEXT || ($action === self::ACTION && $way === 'next');
-            $to           = $forward ? Stage::next($stage) : Stage::previous($stage);
             $ids          = $action === self::ACTION ? [absint($sale)] : array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
-
-            if ($to === null || $ids === [] || $ids === [0]) {
-                ListPage::fail(__('Hier geht es nicht weiter.', 'taxmod-sales'));
-            }
+            $ids          = array_values(array_filter($ids));
+            $steps        = [];
 
             try {
-                // D-1528 Etappe 2: on from «Bereitstellen» picks into the outbound place, back from «Packen» takes it back.
-                $moved = match (true) {
-                    $stage === Stage::PROVIDE && $forward && $this->service->canProvide() => $this->service->provide($ids, $this->box()),
-                    $stage === Stage::PACK && ! $forward && $this->service->canProvide()  => $this->service->unprovide($ids),
-                    default                                                               => $this->service->moveStage($ids, $stage, $to),
-                };
+                // Nacht-Review 12.12. (D-1611): the overview «Alle» steps each sale from the stage it stands in; a stage page its own.
+                foreach ($ids === [] ? [] : ($stage === self::ALL ? Stage::grouped($this->service->sales(), $ids) : [$stage => $ids]) as $from => $some) {
+                    $to = $forward ? Stage::next($from) : Stage::previous($from);
+
+                    if ($to !== null) {
+                        $steps[$from] = [$to, $some];
+                    }
+                }
+
+                if ($steps === []) {
+                    ListPage::fail(__('Hier geht es nicht weiter.', 'taxmod-sales'));
+                }
+
+                // The outbound place is settled before anything moves, so a refusal leaves every sale where it was.
+                $box   = isset($steps[Stage::PROVIDE]) && $forward && $this->service->canProvide() ? $this->box() : 0;
+                $moved = 0;
+
+                foreach ($steps as $from => [$to, $some]) {
+                    // D-1528 Etappe 2: on from «Bereitstellen» picks into the outbound place, back from «Packen» takes it back.
+                    $moved += match (true) {
+                        $from === Stage::PROVIDE && $forward && $this->service->canProvide() => $this->service->provide($some, $box),
+                        $from === Stage::PACK && ! $forward && $this->service->canProvide()  => $this->service->unprovide($some),
+                        default                                                              => $this->service->moveStage($some, $from, $to),
+                    };
+                }
             } catch (SalesError $error) {
-                ListPage::fail($error->getMessage());
+                ListPage::fail(SalesPage::reason($error));
             }
 
-            return add_query_arg(['msg' => 'moved', 'n' => $moved, 'to' => $to], self::url($stage));
+            // A chosen sale that did not move (first or last stage, moved meanwhile) is named as not done, never passed over (A12).
+            $left = count($ids) - $moved;
+            $rest = $left < 1 ? [] : ['err' => $left, 'why' => rawurlencode(__('steht am Anfang oder Ende der Stufen oder nicht mehr in dieser Stufe.', 'taxmod-sales'))];
+
+            return add_query_arg(($stage === self::ALL ? ['msg' => 'stepped', 'n' => $moved, 'way' => $forward ? 'next' : 'back'] : ['msg' => 'moved', 'n' => $moved, 'to' => $to]) + $rest, self::url($stage));
         }, $back);
     }
 
@@ -173,13 +200,7 @@ final class StagePage
                 default => ListPage::fail(__('Unbekannte Aktion.', 'taxmod-sales')),
             };
         } catch (SalesError $error) {
-            ListPage::fail(match ($error->reason) {
-                'no_packing_material' => __('Kein Verpackungsmaterial gewählt.', 'taxmod-sales'),
-                /* translators: %s: the sale's number */
-                'not_packable'        => sprintf(__('Verkauf %s steht nicht in «Packen» oder ist schon abgebucht.', 'taxmod-sales'), $error->detail),
-                'no_packing_model'    => __('Die Verpackung am Verkauf ist noch nicht im Modell.', 'taxmod-sales'),
-                default               => $error->getMessage(),
-            });
+            ListPage::fail(SalesPage::reason($error));
         }
     }
 
@@ -193,7 +214,8 @@ final class StagePage
     private function packingCell(Sale $sale, array $sales, array $labels, ?array $size = null): string
     {
         $form  = 'taxmod-sales-pack-' . $sale->id;
-        $line  = static fn (PackingLine $l): string => esc_html(ListPage::number($l->count, 2) . ' × ' . ($labels[$l->material] ?? '#' . $l->material));
+        // Nacht-Review 12.12., Nr. 6 (D-1680): the packaging material is a link to that material.
+        $line  = static fn (PackingLine $l): string => esc_html(ListPage::number($l->count, 2) . ' × ') . Link::to(OffersPage::materialUrl($l->material), $labels[$l->material] ?? '#' . $l->material);
         $shown = implode('<br>', array_map($line, $sale->packing));
         $rows  = implode('', array_map(fn (PackingLine $l): string => '<p>' . $line($l) . ' '
             . ListPage::iconButton(ListPage::ICON_DELETE, __('Zeile entfernen', 'taxmod-sales'), '', 'packing_do', 'drop:' . $sale->id . ':' . $l->id, $form) . '</p>', $sale->packing));
@@ -256,28 +278,37 @@ final class StagePage
     /** The outbound place a step names, or the only one there is; several and none chosen is refused. */
     private function box(): int
     {
-        $box = absint($_POST['box'] ?? 0);
+        $box    = absint($_POST['box'] ?? 0);
+        $places = (new self(Stage::PROVIDE, $this->service))->outbound();
 
-        if ($box === 0 && count((new self(Stage::PROVIDE, $this->service))->outbound()) > 1) {
-            ListPage::fail(__('Mehrere Warenausgangsplätze: mit dem Pfeil in der Zeile bereitstellen, der Platz steht über der Liste.', 'taxmod-sales'));
+        if ($box === 0 && count($places) > 1) {
+            ListPage::fail(__('Mehrere Warenausgangsplätze: in der Stufe «Bereitstellen» mit dem Pfeil in der Zeile bereitstellen, der Platz steht dort über der Liste.', 'taxmod-sales'));
         }
 
-        return $box;
+        // The overview «Alle» has no field for the place: the only one there is is taken.
+        return $box === 0 && count($places) === 1 ? (int) array_key_first($places) : $box;
     }
 
     /** @param list<Sale> $shown */
     private function list(array $shown): string
     {
         $canStage = $this->service->canStage();
-        $next     = Stage::next($this->stage);
-        $previous = Stage::previous($this->stage);
+        $all      = $this->stage === self::ALL;
+        $next     = $all ? null : Stage::next($this->stage);
+        $previous = $all ? null : Stage::previous($this->stage);
         $names    = self::names();
-        $bulk     = ! $canStage ? [] : array_filter([
+        $bulk     = ! $canStage ? [] : array_filter($all ? [
+            // «Alle» (D-1611): each chosen sale goes one stage on or back from where it stands.
+            self::BULK_NEXT => __('Eine Stufe weiter', 'taxmod-sales'),
+            self::BULK_BACK => __('Eine Stufe zurück', 'taxmod-sales'),
+        ] : [
             /* translators: %s: the next stage */
             self::BULK_NEXT => $next === null ? '' : sprintf(__('Weiter: %s', 'taxmod-sales'), $names[$next]),
             /* translators: %s: the previous stage */
             self::BULK_BACK => $previous === null ? '' : sprintf(__('Zurück: %s', 'taxmod-sales'), $names[$previous]),
         ]);
+        // Nacht-Review 12.12. (D3): without the field «Stufe» the steps are grey with the reason, not missing.
+        $locked   = $canStage ? '' : __('das Feld «Stufe» ist noch nicht im Modell.', 'taxmod-sales');
         // The hidden fields stand before the bar: list-head.js finds the bar only right above the table (one row).
         $html     = '<input type="hidden" name="stage" value="' . esc_attr($this->stage) . '" form="' . esc_attr(self::FORM) . '">' . $this->boxField(self::FORM)
             . ($canStage ? $this->stepForm() : '')
@@ -285,37 +316,45 @@ final class StagePage
         $rows     = '';
         [$free, $labels] = $this->whereFree($shown);
         $packing  = $this->stage === Stage::PACK && $this->service->canPack();
-        [$all, $packLabels] = $packing ? $this->packingLabels($shown) : [[], []];
+        [$every, $packLabels] = $packing ? $this->packingLabels($shown) : [[], []];
         $sizes    = $packing ? $this->service->sizesOf($shown) : [];
 
         // D-1653: what the boards of a material are delivered without, from their build orders — a hint for the packer and the listing.
         $without  = $this->service->notSuppliedOf($shown);
 
         foreach ($shown as $sale) {
-            $items = implode('<br>', array_map(fn (SoldItem $item): string => esc_html(ListPage::number($item->count, 2) . ' × ' . $item->label)
+            $items = implode('<br>', array_map(fn (SoldItem $item): string => esc_html(ListPage::number($item->count, 2) . ' × ') . SalesPage::itemName($item)
                 . ($free === null ? '' : $this->lies($item, $free, $labels))
                 . ($item->material === null || ! isset($without[$item->material]) ? '' : '<br><span class="description"><strong>' . esc_html(implode(' · ', $without[$item->material])) . '</strong></span>'), $sale->items));
 
             $rows .= ListPage::row(self::FORM, (string) $sale->id, [
+                SalesPage::saleCell($sale),
                 ListPage::dateCell($sale->day()),
-                esc_html($sale->platform . ' ' . $sale->number),
                 esc_html($sale->buyer),
                 $items,
-                ...($packing ? [$this->packingCell($sale, $all, $packLabels, $this->service->canSize() ? ($sizes[$sale->id] ?? ['chosen' => 0, 'suggested' => 0]) : null)] : []),
-            ], $canStage ? $this->stepButtons($sale, $previous, $next) : '', ListPage::lazyDetails(SalesPage::DETAILS, ['sale' => (string) $sale->id, 'tab' => 'all', 'stage' => $this->stage]));
+                ...($packing ? [$this->packingCell($sale, $every, $packLabels, $this->service->canSize() ? ($sizes[$sale->id] ?? ['chosen' => 0, 'suggested' => 0]) : null)] : []),
+                ...($all ? [Link::to(self::url($sale->stage), $names[$sale->stage])] : []),
+            ], $this->stepButtons($sale, $all ? Stage::previous($sale->stage) : $previous, $all ? Stage::next($sale->stage) : $next, $locked),
+                ListPage::lazyDetails(SalesPage::DETAILS, ['sale' => (string) $sale->id, 'tab' => 'all', 'stage' => $this->stage]));
         }
 
-        if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('Keine Verkäufe in dieser Stufe.', 'taxmod-sales') . '</td></tr>';
-        }
-
-        return $html . Table::list([
-            [__('Verkauft am', 'taxmod-sales'), '8em'],
+        // Nacht-Review 12.12., Nr. 35: the object first, then its date — as the Wareneingang («Bestellung», «Bestellt am»).
+        $columns = [
             [__('Verkauf', 'taxmod-sales'), '12em'],
+            [__('Verkauft am', 'taxmod-sales'), '8em'],
             [__('Käufer', 'taxmod-sales'), '10em'],
             [__('Artikel', 'taxmod-sales')],
             ...($packing ? [[__('Verpackung', 'taxmod-sales'), '16em']] : []),
-        ], $rows);
+            ...($all ? [[__('Stufe', 'taxmod-sales'), '9em']] : []),
+        ];
+
+        if ($rows === '') {
+            // Nr. 37: the empty line spans every column, the ticks and the actions too.
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="' . esc_attr((string) (count($columns) + 2)) . '">'
+                . ($all ? esc_html__('Keine Verkäufe.', 'taxmod-sales') : esc_html__('Keine Verkäufe in dieser Stufe.', 'taxmod-sales')) . '</td></tr>';
+        }
+
+        return $html . Table::list($columns, $rows);
     }
 
     /**
@@ -377,12 +416,22 @@ final class StagePage
         $at = $free[$item->material] ?? [];
         arsort($at);
 
+        // Nacht-Review 12.12., Nr. 6 (D-1680): each place is a link to that place.
         return ' <span class="description">' . ($at === [] ? esc_html__('(kein freier Bestand)', 'taxmod-sales')
-            : esc_html(sprintf(
+            : sprintf(
                 /* translators: %s: places with free pieces */
-                __('(liegt: %s)', 'taxmod-sales'),
-                implode(', ', array_map(static fn (int $place, float $pieces): string => ($labels[$place] ?? '#' . $place) . ' ' . ListPage::number($pieces, 2), array_keys($at), $at))
-            ))) . '</span>';
+                esc_html__('(liegt: %s)', 'taxmod-sales'),
+                implode(', ', array_map(static fn (int $place, float $pieces): string => self::placeLink($place, $labels[$place] ?? '#' . $place) . ' ' . esc_html(ListPage::number($pieces, 2)), array_keys($at), $at))
+            )) . '</span>';
+    }
+
+    /** The page of a place is the stock's: the address its scan opens (filter `taxmod_scan_links`, pure — nothing is read). */
+    private static function placeLink(int $place, string $label): string
+    {
+        $links = (array) apply_filters('taxmod_scan_links', [], 'O', $place);
+        $url   = reset($links);
+
+        return is_string($url) && $url !== '' ? Link::to($url, $label) : esc_html($label);
     }
 
     /** The one form every row's step buttons submit; it stands outside the table so the buttons sit in the Actions cell (Prüftor 20.11.). */
@@ -393,16 +442,38 @@ final class StagePage
             . '<input type="hidden" name="stage" value="' . esc_attr($this->stage) . '">' . $this->boxField(self::STEP_FORM) . '</form>';
     }
 
-    /** Back and on as icons in the row's Actions cell (D-1500); the button pressed says which way and which sale. */
-    private function stepButtons(Sale $sale, ?string $previous, ?string $next): string
+    /**
+     * On and back as icons in the row's Actions cell (D-1500); the button pressed says which way and which sale. Nacht-Review
+     * 12.12. (Nr. 12, D3): the step on first and blue — the row's main function (D-1683) —, its way back after it, as in
+     * Wareneingang and Angebote; `$locked` says why neither can act now (grey with the reason, never missing).
+     */
+    private function stepButtons(Sale $sale, ?string $previous, ?string $next, string $locked = ''): string
     {
         $names = self::names();
         $id    = (string) $sale->id;
-
+        /* translators: %s: the next stage */
+        $on    = $next === null ? '' : sprintf(__('Weiter: %s', 'taxmod-sales'), $names[$next]);
         /* translators: %s: the previous stage */
-        return ($previous === null ? '' : ListPage::iconButton(ListPage::ICON_UNDO, sprintf(__('Zurück: %s', 'taxmod-sales'), $names[$previous]), '', 'do', 'back:' . $id, self::STEP_FORM))
-            /* translators: %s: the next stage */
-            . ($next === null ? '' : ' ' . ListPage::iconButton('arrow-right-alt', sprintf(__('Weiter: %s', 'taxmod-sales'), $names[$next]), '', 'do', 'next:' . $id, self::STEP_FORM));
+        $back  = $previous === null ? '' : sprintf(__('Zurück: %s', 'taxmod-sales'), $names[$previous]);
+        $why   = static fn (string $label): string => $locked === '' ? '' : $label . ' – ' . $locked;
+
+        return ($next === null ? '' : ListPage::iconButton('arrow-right-alt', $on, '', 'do', 'next:' . $id, self::STEP_FORM, $why($on), primary: true))
+            . ($previous === null ? '' : ' ' . ListPage::iconButton(ListPage::ICON_UNDO, $back, '', 'do', 'back:' . $id, self::STEP_FORM, $why($back)))
+            . ($sale->stage === Stage::LABEL ? self::shippingLink() : '');
+    }
+
+    /**
+     * Nacht-Review 12.12., Nr. 5: «Etikett» says «Porto kaufen und Etikett drucken (Versand)» — the row leads there, where the
+     * Versand module (wp_tax_shipping) is active. Only the way; a sale and its shipment are not joined in the model yet.
+     */
+    private static function shippingLink(): string
+    {
+        if (! class_exists(\TaxmodShipping\WordPress\Plugin::class)) {
+            return '';
+        }
+
+        return ' ' . ListPage::iconButton('cart', __('Zum Versand: Porto kaufen und Etikett drucken', 'taxmod-sales'),
+            add_query_arg(['page' => 'taxmod-lager-modul', 'module' => \TaxmodShipping\WordPress\Plugin::SLUG], admin_url('admin.php')));
     }
 
     /**
@@ -469,9 +540,17 @@ final class StagePage
             $html .= '<div class="notice notice-success inline"><p>' . esc_html__('Verpackung gespeichert.', 'taxmod-sales') . '</p></div>';
         }
 
+        if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'stepped' && ! Bulk::nothingDone()) {
+            $html .= '<div class="notice notice-success inline"><p>' . esc_html(sanitize_key((string) ($_GET['way'] ?? '')) === 'back'
+                /* translators: %d: number of sales */
+                ? sprintf(_n('%d Verkauf eine Stufe zurück.', '%d Verkäufe eine Stufe zurück.', $n, 'taxmod-sales'), $n)
+                /* translators: %d: number of sales */
+                : sprintf(_n('%d Verkauf eine Stufe weiter.', '%d Verkäufe eine Stufe weiter.', $n, 'taxmod-sales'), $n)) . '</p></div>';
+        }
+
         $to = self::stageOf((string) ($_GET['to'] ?? ''));
 
-        if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'moved' && $to !== null) {
+        if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'moved' && $to !== null && $to !== self::ALL && ! Bulk::nothingDone()) {
             /* translators: 1: number of sales, 2: stage */
             $html .= '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('%1$d Verkauf nach «%2$s».', '%1$d Verkäufe nach «%2$s».', $n, 'taxmod-sales'), $n, self::names()[$to])) . '</p></div>';
         }
@@ -484,7 +563,7 @@ final class StagePage
     {
         $raw = sanitize_key($raw);
 
-        return in_array($raw, Stage::ALL, true) ? $raw : null;
+        return in_array($raw, [...Stage::ALL, self::ALL], true) ? $raw : null;
     }
 
     /** @return array<string, string> stage → its name on screen and in the navigation */
@@ -505,6 +584,7 @@ final class StagePage
     private static function hint(string $stage): string
     {
         return match ($stage) {
+            self::ALL        => __('Alle Verkäufe mit ihrer Stufe. Jeder Schritt lässt sich hier weiter- und zurücknehmen, einzeln oder für mehrere.', 'taxmod-sales'),
             Stage::SOLD      => __('Neue Verkäufe aller Kanäle. Weiter, sobald die Ware bereitgestellt werden soll.', 'taxmod-sales'),
             Stage::PROVIDE   => __('Ware kommissionieren und auf den Warenausgangsplatz legen.', 'taxmod-sales'),
             Stage::PACK      => __('Bereitgestellte Ware verpacken, Beileger dazu.', 'taxmod-sales'),

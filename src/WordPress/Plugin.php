@@ -132,6 +132,17 @@ final class Plugin
                 ];
             }
 
+            // Nacht-Review 12.12. (D-1611): the overview over every stage, reached from «Alle» at the end of the process bar — no
+            // menu entry of its own.
+            $pages[] = [
+                'slug'       => StagePage::slug(StagePage::ALL),
+                'label'      => __('Alle Stufen', 'taxmod-sales'),
+                'area'       => 'outbound',
+                'capability' => SalesRights::SELL,
+                'hidden'     => true,
+                'render'     => static fn (): string => (new StagePage(StagePage::ALL))->render(),
+            ];
+
             return $pages;
         });
 

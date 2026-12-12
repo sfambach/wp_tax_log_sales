@@ -5,9 +5,9 @@ namespace TaxmodSales\WordPress\Admin;
 use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
-use Taxmod\Core\Tile\Tile;
-use Taxmod\Core\Tile\TileTone;
+use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\ObjectNumber;
 use Taxmod\WordPress\Admin\StatusBar;
 use TaxmodSales\Core\Sale;
 use TaxmodSales\Core\Sales;
@@ -19,7 +19,7 @@ use TaxmodSales\WordPress\SalesService;
 
 /**
  * Logistik › Warenausgang › Verkäufe: every sale, its items' material, and its booking (D-1260). Drawn as the standard page
- * (S6): heading, process, tiles, then the list.
+ * (S6): heading, process, then the list — no tiles, they only repeated the numbers of the process bar (Nacht-Review 12.12., D12).
  *
  * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/verkauf/konzept.md §4, §8
  */
@@ -47,7 +47,7 @@ final class SalesPage
     {
         $screen = __('Verkäufe', 'taxmod-sales');
         $hint   = __('Ein Verkauf ist gebucht, wenn jeder Artikel ein Material hat und aus einem Bestandsposten abgegangen ist. Fehlt der Bestand, wird er zum Verkaufsdatum nacherfasst (D-1260).', 'taxmod-sales');
-        $page   = static fn (array $sections, array $tiles = [], string $tabs = ''): string => ListPage::page($screen, $tiles, $sections, Plugin::VERSION, hint: $hint, tabs: $tabs);
+        $page   = static fn (array $sections, string $tabs = ''): string => ListPage::page($screen, [], $sections, Plugin::VERSION, hint: $hint, tabs: $tabs);
         $missing = $this->service->missingRoles();
 
         if ($missing !== []) {
@@ -58,7 +58,7 @@ final class SalesPage
         try {
             $sales = $this->service->sales();
         } catch (SalesError $error) {
-            return $page([['html' => '<div class="notice notice-error inline"><p>' . esc_html($error->getMessage()) . '</p></div>']]);
+            return $page([['html' => '<div class="notice notice-error inline"><p>' . esc_html(self::reason($error)) . '</p></div>']]);
         }
 
         $tab    = $this->tab();
@@ -66,11 +66,9 @@ final class SalesPage
         $names  = self::stateNames();
         $steps  = array_map(static fn (string $state): array => [$state, $names[$state], $counts[$state]], Sale::STATES);
         $tabs   = StatusBar::process($steps, $tab, fn (string $slug): string => self::url(['tab' => $slug]), [], [self::ALL, __('Alle', 'taxmod-sales'), count($sales)]);
-        $tiles  = array_map(fn (string $state): Tile => new Tile($names[$state], self::url(['tab' => $state]), (string) $counts[$state], [],
-            $counts[$state] === 0 ? TileTone::Empty : ($state === Sale::BOOKED ? TileTone::Normal : TileTone::Alert)), Sale::STATES);
         $shown  = array_values(array_filter($sales, static fn (Sale $sale): bool => $tab === self::ALL || $sale->state() === $tab));
 
-        return $page([['html' => $this->stockNotice() . $this->list($shown, $tab)]], $tiles, $tabs);
+        return $page([['html' => $this->stockNotice() . $this->list($shown, $tab)]], $tabs);
     }
 
     /**
@@ -82,21 +80,28 @@ final class SalesPage
         $tab  = sanitize_key((string) ($_POST['tab'] ?? ''));
         $back = self::back(['tab' => $tab]);
 
-        ListPage::act(function () use ($action, $tab): string {
+        $work = function () use ($action, $tab): string {
             if (! current_user_can(\TaxmodSales\WordPress\SalesRights::SELL)) {
                 ListPage::fail(__('Keine Berechtigung.', 'taxmod-sales'));
             }
 
             ListPage::nonce(self::NONCE);
 
+            if (in_array($action, [self::BULK_BOOK, self::BULK_UNASSIGN, self::BULK_CANCEL], true) && $this->ticked() === []) {
+                ListPage::fail(__('Kein Verkauf ausgewählt.', 'taxmod-sales'));
+            }
+
             if ($action === self::BULK_BOOK) {
-                $done = $this->each($this->ticked(), fn (int $sale) => $this->service->book($sale));
+                // Nacht-Review 12.12., A12: from «Alle» the ticked rows may mix states — a sale that is not «Zu buchen» is refused
+                // with its state (a booked one was booked again as an empty goods issue and counted as success).
+                $states = $this->states();
+                $done   = $this->each($this->ticked(), fn (int $sale) => $this->service->book($this->inState($sale, Sale::TO_BOOK, $states)));
 
                 return self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $done['ok'], 'err' => $done['err'], 'why' => $done['why']]);
             }
 
             if ($action === self::BULK_UNASSIGN) {
-                return self::back(['tab' => $tab, 'msg' => 'unassigned', 'n' => $this->service->unassignSales($this->ticked())]);
+                return self::back(['tab' => $tab, 'msg' => 'unassigned', 'n' => $this->unassigned($this->ticked())]);
             }
 
             if ($action === self::BULK_CANCEL) {
@@ -104,9 +109,10 @@ final class SalesPage
                     ListPage::fail(__('Keine Berechtigung.', 'taxmod-sales'));
                 }
 
-                // From «Alle» the ticked rows may mix states: only booked sales are taken back.
-                $booked = array_values(array_filter($this->ticked(), fn (int $id): bool => $this->service->sale($id)->state() === Sale::BOOKED));
-                $done   = $this->each($booked, fn (int $id) => $this->service->cancel($id, wp_get_current_user()->display_name));
+                // From «Alle» the ticked rows may mix states: only booked sales are taken back; the others are named as not done
+                // (Nacht-Review 12.12., A12: they were left out in silence and the page said «Buchung zurückgenommen.»).
+                $states = $this->states();
+                $done   = $this->each($this->ticked(), fn (int $id) => $this->service->cancel($this->inState($id, Sale::BOOKED, $states), wp_get_current_user()->display_name));
 
                 return self::back(['tab' => $tab, 'msg' => 'cancelled', 'n' => $done['ok'], 'err' => $done['err'], 'why' => $done['why']]);
             }
@@ -125,11 +131,20 @@ final class SalesPage
                 )]),
                 'book'     => self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $this->service->book(absint($_POST['sale'] ?? 0)) > 0 ? 1 : 0]),
                 'unassign' => $this->done(fn () => $this->service->unassign(absint($_POST['item'] ?? 0)), $tab, 'unassigned'),
-                'unassign_sale' => self::back(['tab' => $tab, 'msg' => 'unassigned', 'n' => $this->service->unassignSales([absint($_POST['sale'] ?? 0)])]),
+                'unassign_sale' => self::back(['tab' => $tab, 'msg' => 'unassigned', 'n' => $this->unassigned([absint($_POST['sale'] ?? 0)])]),
                 // D-1693: taking a booking back is a Storno and asks its own right, the one its button is drawn with.
                 'cancel'   => ! current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? ListPage::fail(__('Keine Berechtigung.', 'taxmod-sales')) : $this->done(fn () => $this->service->cancel(absint($_POST['sale'] ?? 0), wp_get_current_user()->display_name), $tab, 'cancelled'),
                 default  => ListPage::fail(__('Unbekannte Aktion.', 'taxmod-sales')),
             };
+        };
+
+        // Nacht-Review 12.12.: what the module refuses reaches the page in the reader's words, not as the core's English sentence.
+        ListPage::act(static function () use ($work): string {
+            try {
+                return $work();
+            } catch (SalesError $error) {
+                ListPage::fail(self::reason($error));
+            }
         }, $back);
     }
 
@@ -139,7 +154,80 @@ final class SalesPage
      */
     private function each(array $ids, callable $work): array
     {
-        return Bulk::each($ids, $work, static fn (\Throwable $e): string => $e->getMessage());
+        return Bulk::each($ids, $work, static fn (\Throwable $e): string => $e instanceof SalesError ? self::reason($e) : $e->getMessage());
+    }
+
+    /** @return array<int, string> sale → its state, one read for a whole bulk action (CD-7) */
+    private function states(): array
+    {
+        $states = [];
+
+        foreach ($this->service->sales() as $sale) {
+            $states[$sale->id] = $sale->state();
+        }
+
+        return $states;
+    }
+
+    /**
+     * Nacht-Review 12.12., A12: the sale if it stands in `$state`, else a refusal naming the state it is in.
+     *
+     * @param array<int, string> $states
+     */
+    private function inState(int $sale, string $state, array $states): int
+    {
+        if (! isset($states[$sale])) {
+            throw SalesError::noSuchSale($sale);
+        }
+
+        if ($states[$sale] !== $state) {
+            throw SalesError::saleState($states[$sale]);
+        }
+
+        return $sale;
+    }
+
+    /**
+     * «Zuordnung lösen» for sales; nothing to take back is refused with the reason, never reported as done (Nacht-Review 12.12., A12).
+     *
+     * @param list<int> $sales
+     */
+    private function unassigned(array $sales): int
+    {
+        $items = $this->service->unassignSales($sales);
+
+        if ($items === 0) {
+            ListPage::fail(__('Nichts gelöst: kein gewählter Verkauf hat einen Artikel mit Material, der noch nicht gebucht ist.', 'taxmod-sales'));
+        }
+
+        return $items;
+    }
+
+    /** What the module refused, in the reader's words (Nacht-Review 12.12.: the core's English sentences stood on the page). */
+    public static function reason(SalesError $error): string
+    {
+        return match ($error->reason) {
+            /* translators: %s: the state the sale is in */
+            'sale_state'          => sprintf(__('Im Stand «%s» nicht möglich.', 'taxmod-sales'), self::stateNames()[$error->detail] ?? $error->detail),
+            /* translators: %s: the sale's record number */
+            'no_such_sale'        => sprintf(__('Den Verkauf %s gibt es nicht.', 'taxmod-sales'), $error->detail),
+            /* translators: %s: the sold item */
+            'no_material'         => sprintf(__('Der Artikel «%s» hat noch kein Material.', 'taxmod-sales'), $error->detail),
+            'nothing_chosen'      => __('Kein Material gewählt.', 'taxmod-sales'),
+            'nothing_to_assign'   => __('Die gewählten Verkäufe haben keinen Artikel ohne Material.', 'taxmod-sales'),
+            /* translators: %s: the sale's number */
+            'several_articles'    => sprintf(__('Verkauf %s hat verschiedene Artikel ohne Material – bitte einzeln zuordnen.', 'taxmod-sales'), $error->detail),
+            'no_stock'            => __('Buchen braucht Taxmod Stock mit den Verkaufsbuchungen.', 'taxmod-sales'),
+            'no_stage'            => __('Das Feld «Stufe» ist noch nicht im Modell.', 'taxmod-sales'),
+            /* translators: %s: the sold item */
+            'not_enough_stock'    => sprintf(__('Nicht genug freier Bestand für «%s».', 'taxmod-sales'), $error->detail),
+            'no_outbound_place'   => __('Kein Warenausgangsplatz: einem Lagerort die Platzfunktion «Warenausgang» geben.', 'taxmod-sales'),
+            'no_packing_material' => __('Kein Verpackungsmaterial gewählt.', 'taxmod-sales'),
+            /* translators: %s: the sale's number */
+            'not_packable'        => sprintf(__('Verkauf %s steht nicht in «Packen» oder ist schon abgebucht.', 'taxmod-sales'), $error->detail),
+            'no_packing_model'    => __('Die Verpackung am Verkauf ist noch nicht im Modell.', 'taxmod-sales'),
+            default               => $error->getMessage(),
+        };
     }
 
     /** @return list<int> the ticked sales */
@@ -180,13 +268,7 @@ final class SalesPage
         try {
             return $this->service->assignToSales($ticked, $submitted);
         } catch (SalesError $error) {
-            ListPage::fail(match ($error->reason) {
-                'nothing_chosen'    => __('Kein Material gewählt.', 'taxmod-sales'),
-                'nothing_to_assign' => __('Die gewählten Verkäufe haben keinen Artikel ohne Material.', 'taxmod-sales'),
-                /* translators: %s: the sale's number */
-                'several_articles'  => sprintf(__('Verkauf %s hat verschiedene Artikel ohne Material – bitte einzeln zuordnen.', 'taxmod-sales'), $error->detail),
-                default             => $error->getMessage(),
-            });
+            ListPage::fail(self::reason($error));
         }
     }
 
@@ -207,7 +289,7 @@ final class SalesPage
     {
         $stage = sanitize_key((string) ($_POST['stage'] ?? ''));
 
-        if (! in_array($stage, Stage::ALL, true)) {
+        if (! in_array($stage, [...Stage::ALL, StagePage::ALL], true)) {
             return self::url($args);
         }
 
@@ -228,18 +310,19 @@ final class SalesPage
         $names = self::stateNames();
 
         foreach ($shown as $sale) {
-            $items = implode('<br>', array_map(static fn (SoldItem $item): string => esc_html(self::quantity($item->count) . ' × ' . $item->label)
+            $items = implode('<br>', array_map(static fn (SoldItem $item): string => esc_html(self::quantity($item->count) . ' × ') . self::itemName($item)
                 . ($item->material === null ? ' <em>(' . esc_html__('ohne Material', 'taxmod-sales') . ')</em>' : ''), $sale->items));
 
             $rows .= ListPage::row(self::FORM, (string) $sale->id, [
+                self::saleCell($sale),
                 ListPage::dateCell($sale->day()),
-                esc_html($sale->platform . ' ' . $sale->number),
                 esc_html($sale->buyer),
                 $items,
                 esc_html($names[$sale->state()]),
             // His report 2026-11-17 «lädt ewigkeiten … und passiert nichts»: every item without a material drew the modeller's
             // material choice with all materials, for every sale on the page. The details come when the row opens (D-1147).
-            ], $this->unassignButton($sale, $tab) . $this->bookButton($sale, $tab), ListPage::lazyDetails(self::DETAILS, ['sale' => (string) $sale->id, 'tab' => $tab]));
+            // Nacht-Review 12.12., Nr. 12: the step on first (blue, D-1683), its way back after it — as in the Wareneingang.
+            ], $this->bookButton($sale, $tab) . $this->unassignButton($sale, $tab), ListPage::lazyDetails(self::DETAILS, ['sale' => (string) $sale->id, 'tab' => $tab]));
         }
 
         if ($rows === '') {
@@ -249,9 +332,10 @@ final class SalesPage
         // Live-Check 64 (30.11.): beside the navigation «Artikel» kept almost nothing — the default actions width (21em) took the row,
         // so the actions column is narrow. Ranked columns hid Käufer and Stand already at 1137 px (Live-Check 64b), so none here.
         // Live-Check 65: fixed em widths left «Artikel» 52 px at 1137 px; shares of the row leave it about half of it at any width.
+        // Nacht-Review 12.12., Nr. 35: the object first, then its date — as the Wareneingang («Bestellung», «Bestellt am»).
         return $html . Table::list([
-            [__('Verkauft am', 'taxmod-sales'), '12%'],
             [__('Verkauf', 'taxmod-sales'), '16%'],
+            [__('Verkauft am', 'taxmod-sales'), '12%'],
             [__('Käufer', 'taxmod-sales'), '14%'],
             [__('Artikel', 'taxmod-sales')],
             [__('Stand', 'taxmod-sales'), '10%'],
@@ -280,9 +364,9 @@ final class SalesPage
         $stage = sanitize_key($args['stage'] ?? '');
 
         try {
-            return $this->details($this->service->sale(absint($args['sale'] ?? 0)), $tab === '' ? self::ALL : $tab, in_array($stage, Stage::ALL, true) ? $stage : '');
+            return $this->details($this->service->sale(absint($args['sale'] ?? 0)), $tab === '' ? self::ALL : $tab, in_array($stage, [...Stage::ALL, StagePage::ALL], true) ? $stage : '');
         } catch (SalesError $error) {
-            return '<p>' . esc_html($error->getMessage()) . '</p>';
+            return '<p>' . esc_html(self::reason($error)) . '</p>';
         }
     }
 
@@ -290,14 +374,22 @@ final class SalesPage
     private function details(Sale $sale, string $tab, string $stage = ''): string
     {
         $html = '<ul>';
+        // Nacht-Review 12.12., Nr. 6 (D-1680, D-1703): the material by its name as a link, the lot by its number «P-…» — no bare ids.
+        // One read for the sale's materials (CD-7). The details are drawn by a script's request, so the page's area is named.
+        $materials = array_values(array_unique(array_filter(array_map(static fn (SoldItem $item): ?int => $item->material, $sale->items))));
+        $labels    = $materials === [] ? [] : $this->service->labelsOf($materials);
+        $here      = Link::area(self::url([]));
 
         foreach ($sale->items as $item) {
-            $state = match (true) {
-                $item->isBooked()       => sprintf(__('gebucht aus Bestandsposten %d', 'taxmod-sales'), (int) $item->lot),
-                $item->material !== null => sprintf(__('Material %d, nicht gebucht', 'taxmod-sales'), (int) $item->material),
-                default                 => __('ohne Material', 'taxmod-sales'),
+            $material = $item->material === null ? '' : Link::to(OffersPage::materialUrl($item->material), $labels[$item->material] ?? '#' . $item->material, '', '', $here);
+            $state    = match (true) {
+                /* translators: 1: material, 2: the lot's number */
+                $item->isBooked()        => sprintf(esc_html__('%1$s, gebucht aus Bestandsposten %2$s', 'taxmod-sales'), $material, self::number('P', (int) $item->lot)),
+                /* translators: %s: material */
+                $item->material !== null => sprintf(esc_html__('%s, nicht gebucht', 'taxmod-sales'), $material),
+                default                  => esc_html__('ohne Material', 'taxmod-sales'),
             };
-            $html .= '<li>' . esc_html(self::quantity($item->count) . ' × ' . $item->label . ' — ' . $state)
+            $html .= '<li>' . esc_html(self::quantity($item->count) . ' × ' . $item->label . ' — ') . $state
                 . match (true) {
                     $item->isBooked()        => '',
                     $item->material !== null => ' ' . $this->postButton(['do' => 'unassign', 'item' => $item->id, 'tab' => $tab] + ($stage === '' ? [] : ['stage' => $stage]), __('Zuordnung lösen', 'taxmod-sales'),
@@ -363,11 +455,14 @@ final class SalesPage
 
         return match ($sale->state()) {
             /* translators: %s: the sale's number */
+            // Nacht-Review 12.12. (D-1683): the row's main step is the blue button.
             Sale::TO_BOOK => $this->postButton(['do' => 'book', 'sale' => $sale->id, 'tab' => $tab], __('Buchen', 'taxmod-sales'),
-                sprintf(__('Verkauf %s buchen? Fehlender Bestand wird zum Verkaufsdatum nacherfasst.', 'taxmod-sales'), $sale->number), ListPage::ICON_STORE),
+                sprintf(__('Verkauf %s buchen? Fehlender Bestand wird zum Verkaufsdatum nacherfasst.', 'taxmod-sales'), $sale->number), ListPage::ICON_STORE, true),
+            // Nacht-Review 12.12., Nr. 13: without the right to cancel the way back is grey with the reason, not hidden.
             /* translators: %s: the sale's number */
-            Sale::BOOKED  => ! current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? '' : $this->postButton(['do' => 'cancel', 'sale' => $sale->id, 'tab' => $tab], __('Buchung zurücknehmen', 'taxmod-sales'),
-                sprintf(__('Buchung von Verkauf %s zurücknehmen? Der Warenausgang wird storniert, nacherfasster Bestand bleibt liegen (D-1262).', 'taxmod-sales'), $sale->number), ListPage::ICON_UNDO),
+            Sale::BOOKED  => $this->postButton(['do' => 'cancel', 'sale' => $sale->id, 'tab' => $tab], __('Buchung zurücknehmen', 'taxmod-sales'),
+                sprintf(__('Buchung von Verkauf %s zurücknehmen? Der Warenausgang wird storniert, nacherfasster Bestand bleibt liegen (D-1262).', 'taxmod-sales'), $sale->number), ListPage::ICON_UNDO, false,
+                current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? '' : __('Buchung zurücknehmen: dir fehlt das Recht «Verkauf stornieren».', 'taxmod-sales')),
             default       => '',
         };
     }
@@ -377,8 +472,12 @@ final class SalesPage
      *
      * @param array<string, string|int> $fields
      */
-    private function postButton(array $fields, string $label, string $question, string $icon): string
+    private function postButton(array $fields, string $label, string $question, string $icon, bool $primary = false, string $disabled = ''): string
     {
+        if ($disabled !== '') {
+            return ListPage::iconButton($icon, $label, disabled: $disabled);
+        }
+
         $hidden = '';
 
         foreach ($fields as $name => $value) {
@@ -387,7 +486,25 @@ final class SalesPage
 
         return '<form method="post" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '" ' . ListPage::confirm($question) . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">' . $hidden
-            . ListPage::iconButton($icon, $label) . '</form>';
+            . ListPage::iconButton($icon, $label, primary: $primary) . '</form>';
+    }
+
+    /** D-1703 (Nacht-Review 12.12., Nr. 6): the sale by its own number «V-<record>», then the channel and its number there. */
+    public static function saleCell(Sale $sale): string
+    {
+        return self::number(Plugin::SALE_KIND, $sale->id) . ' ' . esc_html($sale->platform . ' ' . $sale->number);
+    }
+
+    /** The object's number with its letter (D-1703); a modeller before that building block shows the bare number. */
+    private static function number(string $kind, int $record): string
+    {
+        return class_exists(ObjectNumber::class) ? ObjectNumber::link($kind, $record, '') : esc_html((string) $record);
+    }
+
+    /** D-1680 (Nacht-Review 12.12., Nr. 6): a sold item with a material is a link to that material. */
+    public static function itemName(SoldItem $item): string
+    {
+        return $item->material === null ? esc_html($item->label) : Link::to(OffersPage::materialUrl($item->material), $item->label);
     }
 
     private function stockNotice(): string
