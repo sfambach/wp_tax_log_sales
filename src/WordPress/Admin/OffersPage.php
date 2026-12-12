@@ -229,13 +229,15 @@ final class OffersPage
         $rows = '';
 
         foreach ($ready as $material => $pieces) {
-            $rows .= '<tr><td><a href="' . esc_url(self::materialUrl($material)) . '">' . esc_html($names[$material] ?? '#' . $material) . '</a></td>'
+            // Review 12.12.2026: Table::list always draws the tick column in the head; without a cell for it the name stood in the
+            // 40 px of the ticks and every value one column too far left.
+            $rows .= '<tr><th scope="row" class="check-column"></th><td><a href="' . esc_url(self::materialUrl($material)) . '">' . esc_html($names[$material] ?? '#' . $material) . '</a></td>'
                 . '<td>' . esc_html(ListPage::number($pieces, 0)) . '</td>'
                 . '<td class="taxmod-acts">' . $this->postButton(['do' => 'create', 'material' => $material], __('Angebot anlegen', 'taxmod-sales'), __('Für dieses Material ein Angebot anlegen und füllen?', 'taxmod-sales'), ListPage::ICON_NEW, true) . '</td></tr>';
         }
 
         if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="3">' . esc_html__('Nichts verkaufsbereit ohne Angebot. Verkaufsbereit wird Bestand in einer Verkaufsbox oder für ein Angebot reserviert.', 'taxmod-sales') . '</td></tr>';
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="4">' . esc_html__('Nichts verkaufsbereit ohne Angebot. Verkaufsbereit wird Bestand in einer Verkaufsbox oder für ein Angebot reserviert.', 'taxmod-sales') . '</td></tr>';
         }
 
         return Table::list([
