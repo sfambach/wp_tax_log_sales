@@ -48,7 +48,7 @@ final class FilterChannel implements Channel
     {
         if (! has_filter($this->prefix . 'prepare')) {
             /* translators: %s: the channel's name */
-            return sprintf(__('%s: das Modul des Kanals kann noch keine Angebote einstellen.', 'taxmod-sales'), $this->label);
+            return sprintf(__('%s: the channel\'s module cannot list offers yet.', 'taxmod-sales'), $this->label);
         }
 
         $why = apply_filters($this->prefix . 'ready', null);

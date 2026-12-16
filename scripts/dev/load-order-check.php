@@ -15,6 +15,8 @@ function add_filter(string $hook, callable $callback, int $priority = 10, int $a
 function esc_html__(string $text, string $domain = 'default'): string { return $text; }
 function esc_html(string $text): string { return $text; }
 function __(string $text, string $domain = 'default'): string { return $text; }
+function load_plugin_textdomain(string $domain, bool $deprecated = false, string $path = ''): bool { return true; }
+function plugin_basename(string $file): string { return basename(dirname($file)) . '/' . basename($file); }
 
 $root = dirname(__DIR__, 2);
 require $root . '/vendor/autoload.php';

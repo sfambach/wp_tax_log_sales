@@ -22,7 +22,7 @@ final class SalesRights
 
     public static function boot(): void
     {
-        add_filter(Rights::FILTER, static fn (array $rights): array => $rights + [self::SELL => __('Verkauf', 'taxmod-sales'), self::CANCEL => __('Verkauf stornieren', 'taxmod-sales')]);
+        add_filter(Rights::FILTER, static fn (array $rights): array => $rights + [self::SELL => __('Sale', 'taxmod-sales'), self::CANCEL => __('Cancel sale', 'taxmod-sales')]);
         add_filter('taxmod_user_roles', [self::class, 'roles']);
     }
 
@@ -34,6 +34,6 @@ final class SalesRights
      */
     public static function roles(array $roles): array
     {
-        return $roles + ['taxmod_sales' => ['name' => __('Taxmod: Versand/Verkauf', 'taxmod-sales'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::SELL, self::SHIP, self::CANCEL]]];
+        return $roles + ['taxmod_sales' => ['name' => __('Taxmod: Shipping/Sales', 'taxmod-sales'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::SELL, self::SHIP, self::CANCEL]]];
     }
 }
