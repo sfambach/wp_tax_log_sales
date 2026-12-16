@@ -731,7 +731,7 @@ final class SalesService
                 if ($line['lot'] === null) {
                     $plan[$i]['lot'] = (int) $this->stock(self::BOOK_BACKFILL, [
                         'material' => $line['material'], 'quantity' => $line['count'], 'date' => $sale->day(), 'reference' => $sale->id,
-                        'title'    => sprintf(__('Nacherfassung für Verkauf %s', 'taxmod-sales'), $sale->number),
+                        'title'    => sprintf(__('Late recording for sale %s', 'taxmod-sales'), $sale->number),
                     ]);
                 }
             }
@@ -740,7 +740,7 @@ final class SalesService
                 'sale'  => $sale->id,
                 'lines' => self::issueLines($plan),
                 'date'  => $sale->day(),
-                'title' => sprintf(__('Verkauf %s', 'taxmod-sales'), $sale->number),
+                'title' => sprintf(__('Sale %s', 'taxmod-sales'), $sale->number),
             ]);
             // D-1618: a packaging line (item 0) leaves with the issue; only the sold items remember their lot — the first one where
             // the pieces left several (E27); the issue holds them all.
@@ -905,7 +905,7 @@ final class SalesService
                     $this->stock(self::BOOK_PICK, [
                         'reference' => $sale->id, 'place' => $box, 'lines' => $lines, 'date' => current_time('Y-m-d'),
                         /* translators: %s: the sale's number */
-                        'title' => sprintf(__('Bereitstellen Verkauf %s', 'taxmod-sales'), $sale->number),
+                        'title' => sprintf(__('Staging sale %s', 'taxmod-sales'), $sale->number),
                     ]);
                 }
             }
@@ -933,7 +933,7 @@ final class SalesService
                     $answer = apply_filters(self::CANCEL_PICK, null, [
                         'box' => $box, 'reference' => $sale->id, 'date' => current_time('Y-m-d'),
                         /* translators: %s: the sale's number */
-                        'title' => sprintf(__('Bereitstellung zurück Verkauf %s', 'taxmod-sales'), $sale->number),
+                        'title' => sprintf(__('Staging undone sale %s', 'taxmod-sales'), $sale->number),
                     ]);
 
                     // Nothing of this sale in that place is no failure: it was booked before, or lies in another outbound place.

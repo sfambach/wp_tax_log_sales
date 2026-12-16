@@ -815,7 +815,7 @@ final class OfferService
             }
 
             if ($consumed !== null) {
-                $costs[] = ['kind' => 'consumables', 'label' => __('Verbrauchsmaterial', 'taxmod-sales'), 'amount' => round($consumed, 2)];
+                $costs[] = ['kind' => 'consumables', 'label' => __('Consumables', 'taxmod-sales'), 'amount' => round($consumed, 2)];
             }
 
             $products[$key]['variants'][] = [
@@ -831,7 +831,7 @@ final class OfferService
                 'url' => add_query_arg(['page' => 'taxmod-stock', 'tab' => 'material', 'thing' => $material, 'view' => 'bestand'], admin_url('admin.php'))];
 
             foreach ($rows as [$offer]) {
-                $products[$key]['admin'][] = ['label' => sprintf(__('Angebot #%d', 'taxmod-sales'), $offer->id),
+                $products[$key]['admin'][] = ['label' => sprintf(__('Offer #%d', 'taxmod-sales'), $offer->id),
                     'url' => add_query_arg(['page' => 'taxmod-lager-modul', 'module' => \TaxmodSales\WordPress\Admin\OffersPage::SLUG, 'offer' => $offer->id], admin_url('admin.php'))];
             }
         }

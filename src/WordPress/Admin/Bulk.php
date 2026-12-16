@@ -52,7 +52,7 @@ final class Bulk
         $why = sanitize_text_field(wp_unslash((string) ($_GET['why'] ?? '')));
 
         /* translators: %d: number of rows that failed */
-        return '<div class="notice notice-error inline"><p>' . esc_html(sprintf(_n('%d Eintrag nicht ausgeführt.', '%d Einträge nicht ausgeführt.', $err, 'taxmod-sales'), $err)
+        return '<div class="notice notice-error inline"><p>' . esc_html(sprintf(_n('%d entry not done.', '%d entries not done.', $err, 'taxmod-sales'), $err)
             . ($why === '' ? '' : ' ' . $why)) . '</p></div>';
     }
 }
