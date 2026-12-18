@@ -528,9 +528,6 @@ final class OffersPage
         $at        = $channel?->label() ?? '?';
         $address   = $offer->listing === '' ? '' : ($channel?->listingAddress($offer->listing) ?? '');
         $details   = self::message()
-            . '<p>' . esc_html(sprintf(__('Channel: %s', 'taxmod-sales'), $at))
-            /* translators: %s: channel */
-            . ($address === '' ? '' : ' · ' . Link::to($address, sprintf(__('view at %s', 'taxmod-sales'), $at))) . '</p>'
             . ($offending === [] ? '' : '<div class="notice notice-error inline"><p>' . esc_html(sprintf(__('%s allows no addresses in the offer (D-1690):', 'taxmod-sales'), $at)) . ' <code>' . esc_html(implode(', ', $offending)) . '</code></p></div>')
             . ($missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Still missing for %1$s: %2$s', 'taxmod-sales'), $at, implode(', ', array_map(self::missingName(...), $missing)))) . '</p>' . $this->priceButton($offer) . '</div>')
             . '<form method="post" id="' . esc_attr($form) . '" class="taxmod-offer-form" action="' . esc_url(admin_url('admin-post.php')) . '">'
@@ -545,6 +542,18 @@ final class OffersPage
             'back'      => self::url([]),
             'backLabel' => __('Offers', 'taxmod-sales'),
             'status'    => StatusBar::status(array_map(static fn (string $state): array => [$state, $names[$state]], Offer::STATES), $offer->state()),
+            // Stefan 2026-12-18: the head every record page has — channel, price, quantity; an offer has no pictures of its own, so
+            // its material's stand in (his choice: the pictures of what it refers to).
+            'head'      => [
+                'record'   => $offer->id,
+                'facts'    => [
+                    /* translators: %s: channel */
+                    [__('Channel', 'taxmod-sales'), esc_html($at) . ($address === '' ? '' : ' · ' . Link::to($address, sprintf(__('view at %s', 'taxmod-sales'), $at)))],
+                    [__('Price', 'taxmod-sales'), $offer->price === null ? '—' : esc_html(ListPage::money($offer->price))],
+                    [__('Quantity', 'taxmod-sales'), esc_html(ListPage::number($offer->count, 0))],
+                ],
+                'pictures' => $offer->material === null ? [] : [$offer->material],
+            ],
             'bar'       => Bar::buttons([
                 // The diskette first (D-1308); it sends the form below. Not blue: the bar is page level (D-1683).
                 ListPage::button(__('Save', 'taxmod-sales'), '', false, '', '', $form, [], 'saved'),
