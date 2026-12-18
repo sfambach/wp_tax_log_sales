@@ -514,8 +514,24 @@ final class SalesService
         }
 
         $counts = Stage::counts($this->sales());
-        $this->modelWrite(array_map(static fn (Sale $sale): array => ['op' => 'set_values', 'record' => (string) $sale->id,
-            'values' => [(string) $s->field('sale_stage') => (string) $s->value($to)]], $moved));
+        // E28 (Stefan 18.12.): the stock leaves at «Übergeben» — a sale not booked yet is booked in the same act; the way back
+        // from «Übergeben» cancels its booking (D-1611), so «at least Übergeben» always means «booked».
+        $book   = $to === Stage::HANDOVER && $this->canBook() ? array_values(array_filter($moved, static fn (Sale $sale): bool => self::hasUnbooked($sale))) : [];
+        $cancel = $from === Stage::HANDOVER && Stage::previous($from) === $to && has_filter(self::CANCEL_SALE)
+            ? array_values(array_filter($moved, static fn (Sale $sale): bool => self::hasBooked($sale))) : [];
+        $who    = $cancel === [] ? '' : (string) wp_get_current_user()->display_name;
+        ModelDoor::inAct(function () use ($book, $cancel, $who, $moved, $s, $to): void {
+            foreach ($book as $sale) {
+                $this->book($sale->id);
+            }
+
+            foreach ($cancel as $sale) {
+                $this->cancel($sale->id, $who);
+            }
+
+            $this->modelWrite(array_map(static fn (Sale $sale): array => ['op' => 'set_values', 'record' => (string) $sale->id,
+                'values' => [(string) $s->field('sale_stage') => (string) $s->value($to)]], $moved));
+        });
         // The door may answer this request's earlier read again, so the navigation's count is moved by hand, not re-read.
         $counts[$from] -= count($moved);
         $counts[$to]   += count($moved);
@@ -523,6 +539,18 @@ final class SalesService
         $this->sales = null;
 
         return count($moved);
+    }
+
+    /** E28: an item of the sale has not left the stock yet. */
+    private static function hasUnbooked(Sale $sale): bool
+    {
+        return array_filter($sale->items, static fn ($item): bool => ! $item->isBooked()) !== [];
+    }
+
+    /** E28: an item of the sale has left the stock. */
+    private static function hasBooked(Sale $sale): bool
+    {
+        return array_filter($sale->items, static fn ($item): bool => $item->isBooked()) !== [];
     }
 
     /**
