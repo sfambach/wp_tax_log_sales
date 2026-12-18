@@ -6,6 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        // Stefan 18.12.: the record head of an offer.
+        'No. %d' => 'Nr. %d',
         '%1$d sale to «%2$s».'                                                         => '%1$d Verkauf nach «%2$s».' . "\0" . '%1$d Verkäufe nach «%2$s».',
         '%1$s (%2$s)'                                                                    => '%1$s (%2$s)',
         '%1$s pieces at %2$s, shipping %3$s'                                             => '%1$s Stück zu %2$s, Versand %3$s',
