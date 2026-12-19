@@ -391,7 +391,8 @@ final class SalesPage
             };
             $html .= '<li>' . esc_html(self::quantity($item->count) . ' × ' . $item->label . ' — ') . $state
                 . match (true) {
-                    $item->isBooked()        => '',
+                    // Stefan 19.12.: a way back that cannot go now is grey, with the step back it needs.
+                    $item->isBooked()        => ' ' . ListPage::iconButton('editor-unlink', __('Release assignment', 'taxmod-sales'), disabled: self::bookedFirst()),
                     $item->material !== null => ' ' . $this->postButton(['do' => 'unassign', 'item' => $item->id, 'tab' => $tab] + ($stage === '' ? [] : ['stage' => $stage]), __('Release assignment', 'taxmod-sales'),
                         __('Remove the material of this item again?', 'taxmod-sales'), 'editor-unlink'),
                     default                  => ' ' . $this->assignAction($item, $tab, $stage),
@@ -439,12 +440,20 @@ final class SalesPage
     private function unassignButton(Sale $sale, string $tab): string
     {
         if (Sales::assignedOf([$sale], [$sale->id]) === []) {
-            return '';
+            // Stefan 19.12.: assigned but booked — the way back shows grey with the step back it needs, not hidden.
+            return array_filter($sale->items, static fn ($item): bool => $item->isBooked()) === [] ? ''
+                : ListPage::iconButton('editor-unlink', __('Release assignment', 'taxmod-sales'), disabled: self::bookedFirst());
         }
 
         /* translators: %s: the sale's number */
         return $this->postButton(['do' => 'unassign_sale', 'sale' => $sale->id, 'tab' => $tab], __('Release assignment', 'taxmod-sales'),
             sprintf(__('Remove the material of all unbooked items of sale %s again?', 'taxmod-sales'), $sale->number), 'editor-unlink');
+    }
+
+    /** Stefan 19.12.: why a booked item keeps its material, and the step back that frees it. */
+    private static function bookedFirst(): string
+    {
+        return __('Release assignment: the item is booked. First «Undo booking» (or move «Handed over» one stage back), then release.', 'taxmod-sales');
     }
 
     private function bookButton(Sale $sale, string $tab): string
