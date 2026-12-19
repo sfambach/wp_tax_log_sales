@@ -176,6 +176,7 @@ return [
         'Ready for the shop'                                                             => 'Bereit für den Shop',
         'Refill text from blocks'                                                        => 'Text neu aus Bausteinen füllen',
         'Refill the text from the offer blocks? Your changes to the text will be lost.'  => 'Den Text aus den Angebotsbausteinen neu füllen? Deine Änderungen am Text gehen dabei verloren.',
+        'Release assignment: the item is booked. First «Undo booking» (or move «Handed over» one stage back), then release.' => 'Zuordnung lösen: die Position ist gebucht. Erst «Buchung zurücknehmen» (oder «Übergeben» eine Stufe zurück), dann lösen.',
         'Release assignment'                                                             => 'Zuordnung lösen',
         'Remove at %s'                                                                   => 'Bei %s entfernen',
         'Remove row'                                                                     => 'Zeile entfernen',
