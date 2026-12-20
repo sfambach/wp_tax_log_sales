@@ -244,6 +244,11 @@ final class Plugin
                     ? \TaxmodStock\WordPress\Plugin::serially(static fn () => (new RecordedPage())->handle($action))
                     : (new RecordedPage())->handle($action));
             }
+
+            add_action('taxmod_stock_booked_in', [RecordedPage::class, 'rememberBookedIn']);
+            add_action('admin_notices', static function (): void {
+                echo (new RecordedPage())->bookedInNotice(); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped where drawn
+            });
         }
     }
 

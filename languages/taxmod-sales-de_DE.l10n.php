@@ -266,5 +266,8 @@ return [
         'The stock module does not offer this yet.' => 'Das Lager-Modul bietet das noch nicht an.',
         'Sales booked before their stock was recorded took a lot recorded on the sale date. Where stock of the material lies now, «Assign stock» takes the recording back and books the sale from that stock, in one step.' => 'Verkäufe, die vor dem Einbuchen gebucht wurden, haben einen am Verkaufstag nacherfassten Posten. Liegt jetzt Bestand des Materials vor, storniert «Bestand zuweisen» die Nacherfassung und bucht den Verkauf aus diesem Bestand, in einem Schritt.',
         'Stock assigned to %d item; its recording is cancelled.' => 'Bestand %d Position zugewiesen; Nacherfassung storniert.' . "\0" . 'Bestand %d Positionen zugewiesen; Nacherfassungen storniert.',
+        'New stock for sales with late recording' => 'Neuer Bestand für Verkäufe mit Nacherfassung',
+        'Assign it now? The recording is cancelled and the sale booked from the new stock.' => 'Jetzt zuweisen? Die Nacherfassung wird storniert und der Verkauf aus dem neuen Bestand gebucht.',
+        'All sales with late recording' => 'Alle Verkäufe mit Nacherfassung',
     ],
 ];

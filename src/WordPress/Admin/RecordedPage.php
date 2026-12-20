@@ -27,6 +27,9 @@ final class RecordedPage
 
     private const NONCE = 'taxmod_sales_recorded';
 
+    /** User meta: materials booked into stock since the last page, until the next page asks about them. */
+    private const BOOKED_IN = 'taxmod_sales_booked_in';
+
     public function __construct(private readonly SalesService $service = new SalesService())
     {
     }
@@ -104,11 +107,70 @@ final class RecordedPage
             . ListPage::iconButton('yes', __('Assign stock', 'taxmod-sales')) . '</form>';
     }
 
+    /** Stock action taxmod_stock_booked_in: remembers the materials for the next page this user sees. */
+    public static function rememberBookedIn(mixed $things): void
+    {
+        $user = get_current_user_id();
+
+        if ($user === 0 || ! is_array($things)) {
+            return;
+        }
+
+        $known = (array) get_user_meta($user, self::BOOKED_IN, true);
+        update_user_meta($user, self::BOOKED_IN, array_values(array_unique(array_filter(array_map('intval', [...$known, ...$things])))));
+    }
+
+    /**
+     * Stefan 20.12.2026 «wenn ich neuen Bestand einbuche aus Fertigung oder Wareneingang und da ist ein Verkauf zu da, dass dann
+     * ein Dialog abfragt, ob das zugeordnet werden kann»: after booking in, the recorded sales of those materials that can get
+     * the new stock now, each with the one form «Bestand zuweisen». Asked once; the cleanup page keeps the rest.
+     */
+    public function bookedInNotice(): string
+    {
+        $user   = get_current_user_id();
+        $booked = $user === 0 ? [] : array_map('intval', (array) get_user_meta($user, self::BOOKED_IN, true));
+
+        if ($booked === []) {
+            return '';
+        }
+
+        delete_user_meta($user, self::BOOKED_IN);
+
+        if (! current_user_can(\TaxmodSales\WordPress\SalesRights::SELL)) {
+            return '';
+        }
+
+        try {
+            $rows = array_values(array_filter($this->service->recordedItems(), static fn (array $r): bool => $r['lots'] !== [] && in_array((int) $r['item']->material, $booked, true)));
+        } catch (SalesError) {
+            return '';
+        }
+
+        if ($rows === []) {
+            return '';
+        }
+
+        $items = '';
+
+        foreach ($rows as $row) {
+            $items .= '<li>' . SalesPage::saleCell($row['sale']) . ' · ' . esc_html($row['item']->label) . ' · ' . esc_html('P-' . $row['lot']) . ' '
+                . self::assignForm($row['item'], $row['lots'], ['return' => 'referer']) . '</li>';
+        }
+
+        return '<div class="notice notice-info"><p><strong>' . esc_html__('New stock for sales with late recording', 'taxmod-sales') . '</strong> — '
+            . esc_html__('Assign it now? The recording is cancelled and the sale booked from the new stock.', 'taxmod-sales') . '</p><ul>' . $items . '</ul><p>'
+            . Link::to(self::url(), __('All sales with late recording', 'taxmod-sales')) . '</p></div>';
+    }
+
     /** admin-post: capability → nonce → validate → sanitize → act → back (CD-5), as an act (D-1254). */
     public function handle(string $action): void
     {
         $from = sanitize_key((string) ($_POST['return'] ?? ''));
-        $back = $from === 'recorded' || $action === self::BULK ? self::url() : SalesPage::back(['tab' => sanitize_key((string) ($_POST['tab'] ?? 'all'))]);
+        $back = match (true) {
+            $from === 'recorded' || $action === self::BULK => self::url(),
+            $from === 'referer'                            => wp_validate_redirect((string) wp_get_referer(), self::url()),
+            default                                        => SalesPage::back(['tab' => sanitize_key((string) ($_POST['tab'] ?? 'all'))]),
+        };
 
         ListPage::act(function () use ($action, $back): string {
             if (! current_user_can(\TaxmodSales\WordPress\SalesRights::SELL)) {

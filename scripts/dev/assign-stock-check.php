@@ -117,10 +117,17 @@ $rows = $sales()->recordedItems();
 check('the cleanup lists the item, without stock yet', count($rows) === 1 && $rows[0]['item']->id === $refs['i1'] && $rows[0]['lots'] === [], json_encode($rows));
 
 echo "\n== Bestand kommt (Inventur) ==\n";
+if (! has_action('taxmod_stock_booked_in', [\TaxmodSales\WordPress\Admin\RecordedPage::class, 'rememberBookedIn'])) {
+    add_action('taxmod_stock_booked_in', [\TaxmodSales\WordPress\Admin\RecordedPage::class, 'rememberBookedIn']);
+}
 Stock::booking(static fn () => (new StockService())->bookInventory([new InventoryRow($material, null, '__as', '1', null, '')], gmdate('Y-m-d'), 'Inventur'));
 $rows = $sales()->recordedItems();
 $real = (int) array_key_first($rows[0]['lots'] ?? []);
 check('the cleanup offers the real lot', $real > 0 && $real !== $recorded, json_encode($rows));
+// Stefan: booking in asks at once. Outside wp-admin the sales module listens only when asked to, so the check hooks it as wp-admin does.
+$notice = (new \TaxmodSales\WordPress\Admin\RecordedPage())->bookedInNotice();
+check('booking in asks on the next page, with the form for the item', str_contains($notice, 'name="item" value="' . $refs['i1'] . '"') && str_contains($notice, 'value="' . $real . '"'), $notice === '' ? 'no notice' : '');
+check('… and asks only once', (new \TaxmodSales\WordPress\Admin\RecordedPage())->bookedInNotice() === '');
 
 echo "\n== falscher Posten: abgelehnt, nichts geändert ==\n";
 $mark = $last();
