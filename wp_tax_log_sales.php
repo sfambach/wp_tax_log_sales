@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       Taxmod Sales
  * Description:       Sales for the Taxonomy Modeller: every sale with its items' material, and its goods issue through Taxmod Stock.
- * Version: 0.0.57
+ * Version: 0.0.58
  * Requires at least: 6.4
  * Requires PHP:      8.2
  * Author:            Stefan Fambach (SteFam), Claude (Anthropic AI)
@@ -22,7 +22,7 @@ if (! defined('ABSPATH')) {
 // text asked for early is German too; WordPress loads the file on first use.
 add_action('plugins_loaded', static fn () => load_plugin_textdomain('taxmod-sales', false, dirname(plugin_basename(__FILE__)) . '/languages'), 0);
 
-define('TAXMOD_SALES_VERSION', '0.0.57');
+define('TAXMOD_SALES_VERSION', '0.0.58');
 
 $taxmodSalesAutoloader = __DIR__ . '/vendor/autoload.php';
 
