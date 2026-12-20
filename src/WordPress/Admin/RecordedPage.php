@@ -157,9 +157,20 @@ final class RecordedPage
                 . self::assignForm($row['item'], $row['lots'], ['return' => 'referer']) . '</li>';
         }
 
-        return '<div class="notice notice-info"><p><strong>' . esc_html__('New stock for sales with late recording', 'taxmod-sales') . '</strong> — '
+        return '<div class="notice notice-info inline"><p><strong>' . esc_html__('New stock for sales with late recording', 'taxmod-sales') . '</strong> — '
             . esc_html__('Assign it now? The recording is cancelled and the sale booked from the new stock.', 'taxmod-sales') . '</p><ul>' . $items . '</ul><p>'
             . Link::to(self::url(), __('All sales with late recording', 'taxmod-sales')) . '</p></div>';
+    }
+
+    /**
+     * The place of {@see bookedInNotice()} at the top of every admin page. e2e 20.12.: booking in on a logistics page is sent by
+     * the page's script, which puts only the answer's .wrap in place — the question, drawn outside it, was used up and lost.
+     * A part outside the .wrap takes part when it carries an id and data-taxmod-morph, so the place is always there, empty or not;
+     * the notice is «inline», so WordPress does not move it out of its place on load.
+     */
+    public function bookedInArea(): string
+    {
+        return '<div id="taxmod-sales-booked-in" data-taxmod-morph>' . $this->bookedInNotice() . '</div>';
     }
 
     /** admin-post: capability → nonce → validate → sanitize → act → back (CD-5), as an act (D-1254). */

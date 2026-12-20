@@ -251,7 +251,7 @@ final class Plugin
         // admin notice (stock design 7.3, e2e 20.12.: the question never showed), so it is drawn at the top of the admin body.
         add_action('taxmod_stock_booked_in', [RecordedPage::class, 'rememberBookedIn']);
         add_action('in_admin_header', static function (): void {
-            echo (new RecordedPage())->bookedInNotice(); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped where drawn
+            echo (new RecordedPage())->bookedInArea(); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped where drawn
         });
     }
 

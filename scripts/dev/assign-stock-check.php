@@ -134,7 +134,11 @@ $page = static function (): string {
 };
 $notice = $page();
 check('booking in asks on the next logistics page, with the form for the item', str_contains($notice, 'name="item" value="' . $refs['i1'] . '"') && str_contains($notice, 'value="' . $real . '"'), $notice === '' ? 'no notice' : '');
-check('… and asks only once', ! str_contains($page(), 'name="item" value="' . $refs['i1'] . '"'));
+// e2e 20.12.: a logistics page's script puts in place only the .wrap and parts with an id and data-taxmod-morph.
+check('… drawn in a part the page script puts in place (id + data-taxmod-morph)', (bool) preg_match('/<div id="taxmod-sales-booked-in" data-taxmod-morph>.*name="item" value="' . $refs['i1'] . '"/s', $notice));
+$again = $page();
+check('… and asks only once', ! str_contains($again, 'name="item" value="' . $refs['i1'] . '"'));
+check('… its place stays on the page, empty, for the next answer', str_contains($again, '<div id="taxmod-sales-booked-in" data-taxmod-morph></div>'));
 
 echo "\n== falscher Posten: abgelehnt, nichts geändert ==\n";
 $mark = $last();
