@@ -197,6 +197,7 @@ return [
         'Size class'                                                                     => 'Größenklasse',
         'Size class: %s'                                                                 => 'Größenklasse: %s',
         'Sold'                                                                           => 'Verkauft',
+        'External number' => 'Externe Nr.',
         'Sold on'                                                                        => 'Verkauft am',
         'Stage'                                                                          => 'Stufe',
         'Staging sale %s'                                                                => 'Bereitstellen Verkauf %s',
