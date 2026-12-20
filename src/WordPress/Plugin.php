@@ -244,12 +244,15 @@ final class Plugin
                     ? \TaxmodStock\WordPress\Plugin::serially(static fn () => (new RecordedPage())->handle($action))
                     : (new RecordedPage())->handle($action));
             }
-
-            add_action('taxmod_stock_booked_in', [RecordedPage::class, 'rememberBookedIn']);
-            add_action('admin_notices', static function (): void {
-                echo (new RecordedPage())->bookedInNotice(); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped where drawn
-            });
         }
+
+        // Stefan 20.12.2026: after booking in, the next page asks about recorded sales of those materials. Booking in runs in
+        // admin-post, admin-ajax or REST, so the materials are remembered in every request. The logistics pages remove every
+        // admin notice (stock design 7.3, e2e 20.12.: the question never showed), so it is drawn at the top of the admin body.
+        add_action('taxmod_stock_booked_in', [RecordedPage::class, 'rememberBookedIn']);
+        add_action('in_admin_header', static function (): void {
+            echo (new RecordedPage())->bookedInNotice(); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped where drawn
+        });
     }
 
     private static function handlesAdminActions(): bool

@@ -46,7 +46,7 @@ final class SalesPage
     public function render(): string
     {
         $screen = __('Sales', 'taxmod-sales');
-        $hint   = __('A sale is booked when every item has a material and has left a stock lot. If the stock is missing, it is recorded afterwards at the sale date (D-1260).', 'taxmod-sales');
+        $hint   = __('A sale is booked when every item has a material and has left a stock lot. Without stock it is refused; only sales before 20.12.2026 still record missing stock at the sale date (D-1260, D-1800).', 'taxmod-sales');
         $page   = static fn (array $sections, string $tabs = ''): string => ListPage::page($screen, [], $sections, Plugin::VERSION, hint: $hint, tabs: $tabs);
         $missing = $this->service->missingRoles();
 
@@ -486,7 +486,9 @@ final class SalesPage
             /* translators: %s: the sale's number */
             // Nacht-Review 12.12. (D-1683): the row's main step is the blue button.
             Sale::TO_BOOK => $this->postButton(['do' => 'book', 'sale' => $sale->id, 'tab' => $tab], __('Book', 'taxmod-sales'),
-                sprintf(__('Book sale %s? Missing stock is recorded afterwards at the sale date.', 'taxmod-sales'), $sale->number), ListPage::ICON_STORE, true),
+                // e2e 20.12.: from SalesService::RECORD_UNTIL on nothing is recorded (D-1800) — the question says so only for older sales.
+                $sale->day() < SalesService::RECORD_UNTIL ? sprintf(__('Book sale %s? Missing stock is recorded afterwards at the sale date.', 'taxmod-sales'), $sale->number)
+                    : sprintf(__('Book sale %s? Every item leaves a stock lot; without stock it is refused.', 'taxmod-sales'), $sale->number), ListPage::ICON_STORE, true),
             // Nacht-Review 12.12., Nr. 13: without the right to cancel the way back is grey with the reason, not hidden.
             /* translators: %s: the sale's number */
             Sale::BOOKED  => $this->postButton(['do' => 'cancel', 'sale' => $sale->id, 'tab' => $tab], __('Undo booking', 'taxmod-sales'),
