@@ -732,7 +732,8 @@ final class SalesService
 
     /**
      * Books one sale (D-1260): each item leaves the oldest lot of its material that holds it, or a lot recorded for it on the
-     * day of the sale; the lot is written to the item. Answers the goods issue's id (a sale recorded whole: its recorded lot).
+     * day of the sale; the lot is written to the item. Answers the goods issue's id, or 0 when nothing left with an issue (every
+     * line recorded: the recording booked its own goods out; or nothing left to book).
      *
      * Recording, goods issue and the items' lots are one act (S1, D-1419): if the model write fails, the issue is rolled back with
      * it, so a second try cannot book the sale twice.
@@ -748,6 +749,10 @@ final class SalesService
             ...array_map(static fn (PackingLine $line): int => $line->material, $sale->packing)])));
         $plan      = BookingPlan::of($sale, self::lotList($this->stock(self::LOTS_OF, ['materials' => $materials])));
         BookingPlan::requireStock($sale, $plan, self::RECORD_UNTIL);
+        if ($plan === []) {
+            return 0;
+        }
+
         $relation  = $this->roles()->field('item_lot');
         // Shop S2 / D-1720: the offer it came through, so the stock takes the piece from that offer's contingent in the same act.
         try {
@@ -773,7 +778,7 @@ final class SalesService
             }
 
             $leaving = array_diff_key($plan, $recorded);
-            $issue   = $leaving === [] ? (int) reset($plan)['lot'] : (int) $this->stock(self::BOOK_SALE, array_filter(['offer' => $offer]) + [
+            $issue   = $leaving === [] ? 0 : (int) $this->stock(self::BOOK_SALE, array_filter(['offer' => $offer]) + [
                 'sale'  => $sale->id,
                 'lines' => self::issueLines($leaving),
                 'date'  => $sale->day(),

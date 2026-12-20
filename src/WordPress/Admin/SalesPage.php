@@ -129,7 +129,7 @@ final class SalesPage
                     is_array($_POST['material'] ?? null) ? wp_unslash($_POST['material']) : [],
                     ! empty($_POST['same_article'])
                 )]),
-                'book'     => self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $this->service->book(absint($_POST['sale'] ?? 0)) > 0 ? 1 : 0]),
+                'book'     => self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $this->booked(absint($_POST['sale'] ?? 0))]),
                 'unassign' => $this->done(fn () => $this->service->unassign(absint($_POST['item'] ?? 0)), $tab, 'unassigned'),
                 'unassign_sale' => self::back(['tab' => $tab, 'msg' => 'unassigned', 'n' => $this->unassigned([absint($_POST['sale'] ?? 0)])]),
                 // D-1693: taking a booking back is a Storno and asks its own right, the one its button is drawn with.
@@ -146,6 +146,14 @@ final class SalesPage
                 ListPage::fail(self::reason($error));
             }
         }, $back);
+    }
+
+    /** One sale booked: 1 when it went through — a sale recorded whole has no goods issue of its own (answers 0), still booked. */
+    private function booked(int $sale): int
+    {
+        $this->service->book($sale);
+
+        return 1;
     }
 
     /**
