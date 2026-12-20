@@ -732,7 +732,7 @@ final class SalesService
 
     /**
      * Books one sale (D-1260): each item leaves the oldest lot of its material that holds it, or a lot recorded for it on the
-     * day of the sale; the lot is written to the item. Answers the goods issue's id.
+     * day of the sale; the lot is written to the item. Answers the goods issue's id (a sale recorded whole: its recorded lot).
      *
      * Recording, goods issue and the items' lots are one act (S1, D-1419): if the model write fails, the issue is rolled back with
      * it, so a second try cannot book the sale twice.
@@ -758,8 +758,13 @@ final class SalesService
         }
 
         $answer = ModelDoor::inAct(function () use ($sale, $plan, $relation, $offer): int {
+            // The recording books its own goods out with it (D-1262: «neuer Posten … und sofort Verkauf»): those lines do not
+            // leave again with the issue — they did, and the recorded lot had no rest for it, so every such sale was refused.
+            $recorded = [];
+
             foreach ($plan as $i => $line) {
                 if ($line['lot'] === null) {
+                    $recorded[$i]    = true;
                     $plan[$i]['lot'] = (int) $this->stock(self::BOOK_BACKFILL, [
                         'material' => $line['material'], 'quantity' => $line['count'], 'date' => $sale->day(), 'reference' => $sale->id,
                         'title'    => sprintf(__('Late recording for sale %s', 'taxmod-sales'), $sale->number),
@@ -767,9 +772,10 @@ final class SalesService
                 }
             }
 
-            $issue = (int) $this->stock(self::BOOK_SALE, array_filter(['offer' => $offer]) + [
+            $leaving = array_diff_key($plan, $recorded);
+            $issue   = $leaving === [] ? (int) reset($plan)['lot'] : (int) $this->stock(self::BOOK_SALE, array_filter(['offer' => $offer]) + [
                 'sale'  => $sale->id,
-                'lines' => self::issueLines($plan),
+                'lines' => self::issueLines($leaving),
                 'date'  => $sale->day(),
                 'title' => sprintf(__('Sale %s', 'taxmod-sales'), $sale->number),
             ]);
