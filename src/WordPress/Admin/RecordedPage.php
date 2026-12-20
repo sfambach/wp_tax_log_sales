@@ -1,0 +1,160 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodSales\WordPress\Admin;
+
+use Taxmod\WordPress\Admin\Link;
+use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Table;
+use TaxmodSales\Core\SalesError;
+use TaxmodSales\Core\SoldItem;
+use TaxmodSales\WordPress\Plugin;
+use TaxmodSales\WordPress\SalesService;
+
+/**
+ * Logistik › Einstellungen › Aufräumen › Verkäufe mit Nacherfassung (Stefan 20.12.2026 «hängt es erstmal bei den Einstellungen
+ * aufräumen … nach diesen manuell eingebuchten Beständen schauen … einen Abgleich machen, ob da jetzt Bestand da ist»): every
+ * sold item booked from a recording, with the stock of its material that could stand in now; «Bestand zuweisen» per row and for
+ * all rows with stock. Each assignment is {@see SalesService::assignStock()}, the one function every place calls.
+ */
+final class RecordedPage
+{
+    public const SLUG = 'taxmod-verkauf-nacherfassung';
+    public const ACTION = 'taxmod_sales_recorded';
+    public const BULK = 'taxmod_sales_recorded_all';
+
+    /** @var list<string> the admin-post actions this page answers */
+    public const ACTIONS = [self::ACTION, self::BULK];
+
+    private const NONCE = 'taxmod_sales_recorded';
+
+    public function __construct(private readonly SalesService $service = new SalesService())
+    {
+    }
+
+    public static function url(array $args = []): string
+    {
+        return add_query_arg(array_filter(['page' => 'taxmod-lager-modul', 'module' => self::SLUG] + $args, static fn ($v): bool => $v !== '' && $v !== 0), admin_url('admin.php'));
+    }
+
+    public function render(): string
+    {
+        $screen = __('Sales with late recording', 'taxmod-sales');
+        $hint   = __('Sales booked before their stock was recorded took a lot recorded on the sale date. Where stock of the material lies now, «Assign stock» takes the recording back and books the sale from that stock, in one step.', 'taxmod-sales');
+
+        if (! $this->service->canAssignStock()) {
+            return ListPage::page($screen, [], [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('The stock module does not offer this yet.', 'taxmod-sales') . '</p></div>']], Plugin::VERSION, hint: $hint);
+        }
+
+        try {
+            $rows = $this->service->recordedItems();
+        } catch (SalesError $error) {
+            return ListPage::page($screen, [], [['html' => '<div class="notice notice-error inline"><p>' . esc_html(SalesPage::reason($error)) . '</p></div>']], Plugin::VERSION, hint: $hint);
+        }
+
+        $labels = $rows === [] ? [] : $this->service->labelsOf(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['item']->material, $rows))));
+        $lines  = [];
+        $ready  = 0;
+
+        foreach ($rows as $row) {
+            $ready  += $row['lots'] === [] ? 0 : 1;
+            $lines[] = [
+                SalesPage::saleCell($row['sale']),
+                esc_html($row['item']->label),
+                Link::to(OffersPage::materialUrl((int) $row['item']->material), $labels[(int) $row['item']->material] ?? '#' . $row['item']->material),
+                esc_html('P-' . $row['lot']),
+                $row['lots'] === [] ? esc_html__('No stock yet', 'taxmod-sales') : self::assignForm($row['item'], $row['lots'], ['return' => 'recorded']),
+            ];
+        }
+
+        $bulk = $ready === 0 ? '' : '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-acts" ' . ListPage::confirm(__('Give every recorded sale with stock its oldest fitting lot?', 'taxmod-sales')) . '>'
+            . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::BULK) . '">'
+            /* translators: %d: rows that can get stock */
+            . ListPage::button(sprintf(__('Assign stock to all with stock (%d)', 'taxmod-sales'), $ready), '', true) . '</form>';
+
+        return ListPage::page($screen, [], [['html' => self::message() . $bulk
+            . Table::plain([[__('Sale', 'taxmod-sales')], [__('Item', 'taxmod-sales')], [__('Material', 'taxmod-sales')], [__('Recorded lot', 'taxmod-sales')], [__('Stock now', 'taxmod-sales')]],
+                $lines, __('No sale with a late recording.', 'taxmod-sales'))]], Plugin::VERSION, hint: $hint);
+    }
+
+    /**
+     * The one form «Bestand zuweisen» for a recorded item — here and in the sale's details: the lots that hold its pieces,
+     * oldest first and chosen, then the button. Posts to this page's action; `$back` names where the act returns.
+     *
+     * @param array<int, float>         $lots lot → rest
+     * @param array<string, string|int> $back
+     */
+    public static function assignForm(SoldItem $item, array $lots, array $back = []): string
+    {
+        $options = '';
+
+        foreach ($lots as $lot => $rest) {
+            $options .= '<option value="' . esc_attr((string) $lot) . '">' . esc_html('P-' . $lot . ' · ' . ListPage::number($rest)) . '</option>';
+        }
+
+        $hidden = '';
+
+        foreach (['action' => self::ACTION, 'item' => $item->id] + $back as $name => $value) {
+            $hidden .= '<input type="hidden" name="' . esc_attr((string) $name) . '" value="' . esc_attr((string) $value) . '">';
+        }
+
+        return '<form method="post" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '" ' . ListPage::confirm(__('Take the recording back and book the sale from this lot?', 'taxmod-sales')) . '>'
+            . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . $hidden
+            . '<label class="screen-reader-text" for="taxmod-sales-lot-' . esc_attr((string) $item->id) . '">' . esc_html__('Lot', 'taxmod-sales') . '</label>'
+            . '<select name="lot" id="taxmod-sales-lot-' . esc_attr((string) $item->id) . '">' . $options . '</select> '
+            . ListPage::iconButton('yes', __('Assign stock', 'taxmod-sales')) . '</form>';
+    }
+
+    /** admin-post: capability → nonce → validate → sanitize → act → back (CD-5), as an act (D-1254). */
+    public function handle(string $action): void
+    {
+        $from = sanitize_key((string) ($_POST['return'] ?? ''));
+        $back = $from === 'recorded' || $action === self::BULK ? self::url() : SalesPage::back(['tab' => sanitize_key((string) ($_POST['tab'] ?? 'all'))]);
+
+        ListPage::act(function () use ($action, $back): string {
+            if (! current_user_can(\TaxmodSales\WordPress\SalesRights::SELL)) {
+                ListPage::fail(__('No permission.', 'taxmod-sales'));
+            }
+
+            ListPage::nonce(self::NONCE);
+
+            try {
+                if ($action === self::BULK) {
+                    $n = 0;
+
+                    // Each row on its own act: one refused (another took the lot meanwhile) leaves the others done.
+                    foreach ($this->service->recordedItems() as $row) {
+                        $lot = array_key_first($row['lots']);
+
+                        if ($lot === null) {
+                            continue;
+                        }
+
+                        try {
+                            $this->service->assignStock($row['item']->id, (int) $lot);
+                            $n++;
+                        } catch (SalesError) {
+                            // Another row took the lot meanwhile: this one stays recorded and shows up again.
+                        }
+                    }
+
+                    return add_query_arg(['msg' => 'stock_assigned', 'n' => $n], $back);
+                }
+
+                $this->service->assignStock(absint($_POST['item'] ?? 0), absint($_POST['lot'] ?? 0));
+
+                return add_query_arg(['msg' => 'stock_assigned', 'n' => 1], $back);
+            } catch (SalesError $error) {
+                ListPage::fail(SalesPage::reason($error));
+            }
+        }, $back);
+    }
+
+    public static function message(): string
+    {
+        $n = absint($_GET['n'] ?? 0);
+
+        return sanitize_key((string) ($_GET['msg'] ?? '')) !== 'stock_assigned' ? ''
+            /* translators: %d: number of sold items */
+            : '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('Stock assigned to %d item; its recording is cancelled.', 'Stock assigned to %d items; their recordings are cancelled.', $n, 'taxmod-sales'), $n)) . '</p></div>';
+    }
+}
