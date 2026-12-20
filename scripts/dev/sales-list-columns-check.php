@@ -52,6 +52,7 @@ $refs = taxmodBeispiel([
     ['op' => 'add_field', 'ref' => 'items', 'node' => '@sale', 'target' => '@item', 'name' => '__sl Artikel', 'kind' => 'aggregation', 'multiplicity' => '0..*'],
     ['op' => 'add_field', 'ref' => 'stage', 'node' => '@sale', 'target' => '@stages', 'name' => '__sl Stufe', 'kind' => 'aggregation', 'multiplicity' => '0..1'],
     ['op' => 'add_field', 'ref' => 'material', 'node' => '@item', 'target' => '@item', 'name' => '__sl Material', 'kind' => 'aggregation', 'multiplicity' => '0..1'],
+    ['op' => 'add_field', 'ref' => 'lot', 'node' => '@item', 'target' => '@item', 'name' => '__sl Bestandsposten', 'kind' => 'aggregation', 'multiplicity' => '0..1'],
     ['op' => 'create_record', 'ref' => 'm1', 'node' => '@item'],
     ['op' => 'set_values', 'record' => '@m1', 'values' => ['@label' => '__sl Stiftleiste 1x40']],
     ['op' => 'create_record', 'ref' => 'i1', 'node' => '@item'],
@@ -63,10 +64,10 @@ $refs = taxmodBeispiel([
 $roles = array_replace_recursive((array) get_option('taxmod_roles', []), [
     'nodes'  => ['sale' => $refs['sale'], 'sold_item' => $refs['item'], 'material' => $refs['item']],
     'fields' => ['label' => $refs['label'], 'sale_number' => $refs['number'], 'sale_platform' => $refs['platform'], 'sale_buyer' => $refs['buyer'],
-        'sale_date' => $refs['date'], 'sale_items' => $refs['items'], 'item_count' => $refs['count'], 'item_material' => $refs['material'], 'sale_stage' => $refs['stage']],
+        'sale_date' => $refs['date'], 'sale_items' => $refs['items'], 'item_count' => $refs['count'], 'item_material' => $refs['material'], 'item_lot' => $refs['lot'], 'sale_stage' => $refs['stage']],
     'values' => array_combine(Stage::ALL, array_map(static fn (string $stage): int => $refs[$stage], Stage::ALL)),
 ]);
-unset($roles['nodes']['packing_line'], $roles['fields']['sale_packing'], $roles['fields']['packing_part'], $roles['fields']['packing_count'], $roles['fields']['item_lot']);
+unset($roles['nodes']['packing_line'], $roles['fields']['sale_packing'], $roles['fields']['packing_part'], $roles['fields']['packing_count']);
 update_option('taxmod_roles', $roles);
 (new ReflectionProperty(\Taxmod\WordPress\Roles::class, 'current'))->setValue(null, null);
 
