@@ -129,7 +129,7 @@ final class SalesPage
                     is_array($_POST['material'] ?? null) ? wp_unslash($_POST['material']) : [],
                     ! empty($_POST['same_article'])
                 )]),
-                'book'     => self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $this->service->book(absint($_POST['sale'] ?? 0)) > 0 ? 1 : 0]),
+                'book'     => self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $this->booked(absint($_POST['sale'] ?? 0))]),
                 'unassign' => $this->done(fn () => $this->service->unassign(absint($_POST['item'] ?? 0)), $tab, 'unassigned'),
                 'unassign_sale' => self::back(['tab' => $tab, 'msg' => 'unassigned', 'n' => $this->unassigned([absint($_POST['sale'] ?? 0)])]),
                 // D-1693: taking a booking back is a Storno and asks its own right, the one its button is drawn with.
@@ -146,6 +146,14 @@ final class SalesPage
                 ListPage::fail(self::reason($error));
             }
         }, $back);
+    }
+
+    /** One sale booked: 1 when it went through — a sale recorded whole has no goods issue of its own (answers 0), still booked. */
+    private function booked(int $sale): int
+    {
+        $this->service->book($sale);
+
+        return 1;
     }
 
     /**
@@ -221,6 +229,8 @@ final class SalesPage
             'no_stage'            => __('The field «Stage» is not in the model yet.', 'taxmod-sales'),
             /* translators: %s: the sold item */
             'not_enough_stock'    => sprintf(__('Not enough free stock for «%s».', 'taxmod-sales'), $error->detail),
+            /* translators: %s: the sold item */
+            'no_stock_to_sell'    => sprintf(__('No stock for «%s»: book it in first (goods in or build order), then book the sale.', 'taxmod-sales'), $error->detail),
             'no_outbound_place'   => __('No goods-out place: give a storage place the place function «Goods out».', 'taxmod-sales'),
             'no_packing_material' => __('No packaging material chosen.', 'taxmod-sales'),
             /* translators: %s: the sale's number */

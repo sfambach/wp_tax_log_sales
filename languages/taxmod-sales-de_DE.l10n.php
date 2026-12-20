@@ -131,6 +131,7 @@ return [
         'No suggestion (a material has no size class).'                                  => 'Kein Vorschlag (ein Material hat keine Größenklasse).',
         'Not allowed.'                                                                   => 'Nicht erlaubt.',
         'Not enough free stock for «%s».'                                              => 'Nicht genug freier Bestand für «%s».',
+        'No stock for «%s»: book it in first (goods in or build order), then book the sale.' => 'Kein Bestand für «%s»: erst einbuchen (Wareneingang oder Fertigungsauftrag), dann den Verkauf buchen.',
         'Not possible in status «%s».'                                                 => 'Im Stand «%s» nicht möglich.',
         'nothing free any more (sold or reserved elsewhere)'                             => 'nichts mehr frei (verkauft oder anderswo reserviert)',
         'Nothing ready for sale without an offer. Stock becomes ready for sale in a sales box or when reserved for an offer.' => 'Nichts verkaufsbereit ohne Angebot. Verkaufsbereit wird Bestand in einer Verkaufsbox oder für ein Angebot reserviert.',

@@ -68,6 +68,12 @@ final class SalesError extends \RuntimeException
         return new self('not_enough_stock', $item, 'Not enough free stock for «' . $item . '»: ' . $missing . ' missing.');
     }
 
+    /** Stefan 20.12.2026: a sale from that day on sells only what lies in stock. */
+    public static function noStockToSell(string $item, float $missing): self
+    {
+        return new self('no_stock_to_sell', $item, 'No stock for «' . $item . '»: ' . $missing . ' missing; book it in first.');
+    }
+
     public static function noOutboundPlace(): self
     {
         return new self('no_outbound_place', '', 'There is no place with the function «Warenausgang» yet (D-1528).');

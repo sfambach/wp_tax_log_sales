@@ -99,6 +99,25 @@ final class SalesTest extends TestCase
         self::assertSame([['item' => 201, 'material' => 500, 'count' => 2.0, 'lot' => null]], BookingPlan::of($sale, []), 'no stock: record it first');
     }
 
+    public function testFromTheDayStefanSaidASaleWithoutStockIsRefusedOlderOnesAreRecorded(): void
+    {
+        $sale = self::sales()[0];
+        $plan = BookingPlan::of($sale, [500 => [['lot' => 40, 'rest' => 1.0]]]);
+
+        BookingPlan::requireStock($sale, $plan, '2999-01-01');
+        self::assertNull($plan[1]['lot'], 'an older sale still records what is missing');
+
+        try {
+            BookingPlan::requireStock($sale, $plan, '2000-01-01');
+            self::fail('a sale from that day on without stock is refused');
+        } catch (\TaxmodSales\Core\SalesError $error) {
+            self::assertSame('no_stock_to_sell', $error->reason);
+        }
+
+        BookingPlan::requireStock($sale, BookingPlan::of($sale, [500 => [['lot' => 41, 'rest' => 5.0]]]), '2000-01-01');
+        self::addToAssertionCount(1);
+    }
+
     public function testPiecesNoLotHoldsAloneLeaveSeveralLotsAndOnlyTheRestIsRecorded(): void
     {
         $sale = self::sales()[0];
