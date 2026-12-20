@@ -30,6 +30,9 @@ final class RecordedPage
     /** User meta: materials booked into stock since the last page, until the next page asks about them. */
     private const BOOKED_IN = 'taxmod_sales_booked_in';
 
+    /** User meta: stock was assigned from the booking-in question; said once on the page it returns to. */
+    private const ASSIGNED = 'taxmod_sales_stock_assigned';
+
     public function __construct(private readonly SalesService $service = new SalesService())
     {
     }
@@ -170,7 +173,15 @@ final class RecordedPage
      */
     public function bookedInArea(): string
     {
-        return '<div id="taxmod-sales-booked-in" data-taxmod-morph>' . $this->bookedInNotice() . '</div>';
+        $user = get_current_user_id();
+        $done = '';
+
+        if ($user !== 0 && (int) get_user_meta($user, self::ASSIGNED, true) > 0) {
+            delete_user_meta($user, self::ASSIGNED);
+            $done = self::assigned(1);
+        }
+
+        return '<div id="taxmod-sales-booked-in" data-taxmod-morph>' . $done . $this->bookedInNotice() . '</div>';
     }
 
     /** admin-post: capability → nonce → validate → sanitize → act → back (CD-5), as an act (D-1254). */
@@ -183,7 +194,7 @@ final class RecordedPage
             default                                        => SalesPage::back(['tab' => sanitize_key((string) ($_POST['tab'] ?? 'all'))]),
         };
 
-        ListPage::act(function () use ($action, $back): string {
+        ListPage::act(function () use ($action, $back, $from): string {
             if (! current_user_can(\TaxmodSales\WordPress\SalesRights::SELL)) {
                 ListPage::fail(__('No permission.', 'taxmod-sales'));
             }
@@ -215,6 +226,14 @@ final class RecordedPage
 
                 $this->service->assignStock(absint($_POST['item'] ?? 0), absint($_POST['lot'] ?? 0));
 
+                // e2e 20.12.: the page booked in on (stock, build order) knows no message of the sales — it is said in the sales'
+                // own place at the top of that page instead.
+                if ($from === 'referer') {
+                    update_user_meta(get_current_user_id(), self::ASSIGNED, 1);
+
+                    return $back;
+                }
+
                 return add_query_arg(['msg' => 'stock_assigned', 'n' => 1], $back);
             } catch (SalesError $error) {
                 ListPage::fail(SalesPage::reason($error));
@@ -226,8 +245,12 @@ final class RecordedPage
     {
         $n = absint($_GET['n'] ?? 0);
 
-        return sanitize_key((string) ($_GET['msg'] ?? '')) !== 'stock_assigned' ? ''
-            /* translators: %d: number of sold items */
-            : '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('Stock assigned to %d item; its recording is cancelled.', 'Stock assigned to %d items; their recordings are cancelled.', $n, 'taxmod-sales'), $n)) . '</p></div>';
+        return sanitize_key((string) ($_GET['msg'] ?? '')) !== 'stock_assigned' ? '' : self::assigned($n);
+    }
+
+    private static function assigned(int $n): string
+    {
+        /* translators: %d: number of sold items */
+        return '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('Stock assigned to %d item; its recording is cancelled.', 'Stock assigned to %d items; their recordings are cancelled.', $n, 'taxmod-sales'), $n)) . '</p></div>';
     }
 }

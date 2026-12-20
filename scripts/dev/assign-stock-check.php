@@ -158,5 +158,11 @@ check('the stock of the material is 0', (new StockService())->ledger()->stockOf(
 check('no recording left in the cleanup', $sales()->recordedItems() === []);
 check('… all in one act', (int) $GLOBALS['wpdb']->get_var('SELECT COUNT(DISTINCT change_group_id) FROM ' . Schema::table('changelog') . ' WHERE id > ' . $mark) === 1);
 
+echo "\n== Meldung nach dem Zuweisen aus dem Hinweis ==\n";
+// e2e 20.12.: assigned from the question on a stock page, the stock page knew no «stock_assigned» — the sales' place says it.
+update_user_meta(get_current_user_id(), 'taxmod_sales_stock_assigned', 1);
+check('the page it returns to says the stock is assigned, in the sales\' place', (bool) preg_match('/<div id="taxmod-sales-booked-in" data-taxmod-morph><div class="notice notice-success inline">/', $page()));
+check('… once', ! str_contains($page(), 'notice-success'));
+
 echo $bad === 0 ? "\nall green\n" : "\n$bad failed\n";
 exit($bad === 0 ? 0 : 1);
