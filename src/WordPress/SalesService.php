@@ -28,6 +28,8 @@ final class SalesService
     /** The stock module's bookings (wp_tax_stock): the lots of materials, a recorded lot, a goods issue for a sale. */
     public const LOTS_OF = 'taxmod_stock_lots_of';
     public const BOOK_BACKFILL = 'taxmod_stock_book_backfill';
+    /** Stefan 20.12.2026: sales from this day on are booked only from stock; older ones may still be recorded (D-1260). */
+    public const RECORD_UNTIL = '2026-12-20';
     /** Stefan 20.12.2026: the stock's recordings of sales, and one given real stock (wp_tax_stock ≥ the release with them). */
     public const RECORDED_LOTS   = 'taxmod_stock_recorded_lots';
     public const REBOOK_RECORDED = 'taxmod_stock_rebook_recorded';
@@ -733,7 +735,8 @@ final class SalesService
 
     /**
      * Books one sale (D-1260): each item leaves the oldest lot of its material that holds it, or a lot recorded for it on the
-     * day of the sale; the lot is written to the item. Answers the goods issue's id.
+     * day of the sale; the lot is written to the item. Answers the goods issue's id, or 0 when nothing left with an issue (every
+     * line recorded: the recording booked its own goods out; or nothing left to book).
      *
      * Recording, goods issue and the items' lots are one act (S1, D-1419): if the model write fails, the issue is rolled back with
      * it, so a second try cannot book the sale twice.
@@ -748,6 +751,11 @@ final class SalesService
         $materials = array_values(array_unique(array_filter([...array_map(static fn ($item): ?int => $item->material, $sale->items),
             ...array_map(static fn (PackingLine $line): int => $line->material, $sale->packing)])));
         $plan      = BookingPlan::of($sale, self::lotList($this->stock(self::LOTS_OF, ['materials' => $materials])));
+        BookingPlan::requireStock($sale, $plan, self::RECORD_UNTIL);
+        if ($plan === []) {
+            return 0;
+        }
+
         $relation  = $this->roles()->field('item_lot');
         // Shop S2 / D-1720: the offer it came through, so the stock takes the piece from that offer's contingent in the same act.
         try {
@@ -758,8 +766,13 @@ final class SalesService
         }
 
         $answer = ModelDoor::inAct(function () use ($sale, $plan, $relation, $offer): int {
+            // The recording books its own goods out with it (D-1262: «neuer Posten … und sofort Verkauf»): those lines do not
+            // leave again with the issue — they did, and the recorded lot had no rest for it, so every such sale was refused.
+            $recorded = [];
+
             foreach ($plan as $i => $line) {
                 if ($line['lot'] === null) {
+                    $recorded[$i]    = true;
                     $plan[$i]['lot'] = (int) $this->stock(self::BOOK_BACKFILL, [
                         'material' => $line['material'], 'quantity' => $line['count'], 'date' => $sale->day(), 'reference' => $sale->id,
                         'title'    => sprintf(__('Late recording for sale %s', 'taxmod-sales'), $sale->number),
@@ -767,9 +780,10 @@ final class SalesService
                 }
             }
 
-            $issue = (int) $this->stock(self::BOOK_SALE, array_filter(['offer' => $offer]) + [
+            $leaving = array_diff_key($plan, $recorded);
+            $issue   = $leaving === [] ? 0 : (int) $this->stock(self::BOOK_SALE, array_filter(['offer' => $offer]) + [
                 'sale'  => $sale->id,
-                'lines' => self::issueLines($plan),
+                'lines' => self::issueLines($leaving),
                 'date'  => $sale->day(),
                 'title' => sprintf(__('Sale %s', 'taxmod-sales'), $sale->number),
             ]);

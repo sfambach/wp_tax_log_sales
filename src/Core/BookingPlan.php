@@ -57,6 +57,35 @@ final class BookingPlan
     }
 
     /**
+     * Stefan 20.12.2026 «wenn es keinen Bestand gibt, kann ich ja auch nichts verkaufen … machen wir das ab jetzt»: a sale from
+     * `$from` on sells only what lies in stock — an item no lot holds is refused, naming what is missing. The recording
+     * («Nacherfassung», D-1260) stays for the sales before, which were sold before their stock was recorded. Packaging keeps it.
+     *
+     * @param list<array{item: int, material: int, count: float, lot: int|null}> $plan
+     * @param string                                                             $from Y-m-d, the first day without recording
+     */
+    public static function requireStock(Sale $sale, array $plan, string $from): void
+    {
+        if ($sale->day() < $from) {
+            return;
+        }
+
+        $missing = [];
+
+        foreach ($plan as $line) {
+            if ($line['item'] > 0 && $line['lot'] === null) {
+                $missing[$line['item']] = ($missing[$line['item']] ?? 0.0) + $line['count'];
+            }
+        }
+
+        foreach ($sale->items as $item) {
+            if (isset($missing[$item->id])) {
+                throw SalesError::noStockToSell($item->label, $missing[$item->id]);
+            }
+        }
+    }
+
+    /**
      * The oldest lot that still holds all the pieces; else the lots oldest first, each as far as it holds, and the rest with lot
      * null (record it first). The rests are lowered.
      *
