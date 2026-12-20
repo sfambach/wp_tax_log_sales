@@ -6,6 +6,7 @@ use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\Stage;
 use TaxmodSales\Core\Offers;
 use TaxmodSales\WordPress\Admin\OffersPage;
+use TaxmodSales\WordPress\Admin\RecordedPage;
 use TaxmodSales\WordPress\Admin\SalesPage;
 use TaxmodSales\WordPress\Admin\StagePage;
 
@@ -132,6 +133,16 @@ final class Plugin
                 ];
             }
 
+            // Stefan 20.12.2026 «einen Menüpunkt … bei den Einstellungen aufräumen»: the recorded sales, under Einstellungen › Aufräumen.
+            $pages[] = [
+                'slug'       => RecordedPage::SLUG,
+                'label'      => __('Sales with late recording', 'taxmod-sales'),
+                'area'       => 'settings',
+                'path'       => [__('Cleanup', 'taxmod-sales')],
+                'capability' => SalesRights::SELL,
+                'render'     => static fn (): string => (new RecordedPage())->render(),
+            ];
+
             // Nacht-Review 12.12. (D-1611): the overview over every stage, reached from «Alle» at the end of the process bar — no
             // menu entry of its own.
             $pages[] = [
@@ -226,6 +237,18 @@ final class Plugin
                     ? \TaxmodStock\WordPress\Plugin::serially(static fn () => (new SalesPage())->handle($action))
                     : (new SalesPage())->handle($action));
             }
+
+            // Stefan 20.12.2026: giving a recorded sale real stock books in the stock — serially like every booking.
+            foreach (RecordedPage::ACTIONS as $action) {
+                add_action('admin_post_' . $action, static fn () => class_exists(\TaxmodStock\WordPress\Plugin::class) && method_exists(\TaxmodStock\WordPress\Plugin::class, 'serially')
+                    ? \TaxmodStock\WordPress\Plugin::serially(static fn () => (new RecordedPage())->handle($action))
+                    : (new RecordedPage())->handle($action));
+            }
+
+            add_action('taxmod_stock_booked_in', [RecordedPage::class, 'rememberBookedIn']);
+            add_action('admin_notices', static function (): void {
+                echo (new RecordedPage())->bookedInNotice(); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped where drawn
+            });
         }
     }
 

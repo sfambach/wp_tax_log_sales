@@ -30,6 +30,9 @@ final class SalesService
     public const BOOK_BACKFILL = 'taxmod_stock_book_backfill';
     /** Stefan 20.12.2026: sales from this day on are booked only from stock; older ones may still be recorded (D-1260). */
     public const RECORD_UNTIL = '2026-12-20';
+    /** Stefan 20.12.2026: the stock's recordings of sales, and one given real stock (wp_tax_stock ≥ the release with them). */
+    public const RECORDED_LOTS   = 'taxmod_stock_recorded_lots';
+    public const REBOOK_RECORDED = 'taxmod_stock_rebook_recorded';
     public const BOOK_SALE = 'taxmod_stock_book_sale';
     public const CANCEL_SALE = 'taxmod_stock_cancel_sale';
 
@@ -796,6 +799,89 @@ final class SalesService
 
             $this->modelWrite(array_values(array_map(static fn (int $item, int $lot): array => ['op' => 'set_values', 'record' => (string) $item, 'values' => [(string) $relation => (string) $lot]],
                 array_keys($first), $first)));
+
+            return $issue;
+        });
+        $this->sales = null;
+
+        return $answer['result'];
+    }
+
+    /** Whether the stock offers giving a recorded sale real stock (Stefan 20.12.2026). */
+    public function canAssignStock(): bool
+    {
+        return has_filter(self::RECORDED_LOTS) && has_filter(self::REBOOK_RECORDED) && has_filter(self::LOTS_OF);
+    }
+
+    /**
+     * Stefan 20.12.2026 «nach diesen manuell eingebuchten Beständen schauen … einen Abgleich machen, ob da jetzt Bestand da ist»:
+     * every sold item whose lot is a recording («Nacherfassung», D-1260), with the lots of its material that hold its pieces
+     * now, oldest first. Two reads from the stock (CD-7).
+     *
+     * @return list<array{sale: Sale, item: SoldItem, lot: int, lots: array<int, float>}> lots: lot → rest
+     */
+    public function recordedItems(): array
+    {
+        if (! $this->canAssignStock() || $this->missingRoles() !== []) {
+            return [];
+        }
+
+        $recorded = array_flip(array_map(static fn (array $r): int => (int) ($r['lot'] ?? 0), (array) $this->stock(self::RECORDED_LOTS, [])));
+        $found    = [];
+
+        foreach ($this->sales() as $sale) {
+            foreach ($sale->items as $item) {
+                if ($item->lot !== null && $item->material !== null && isset($recorded[$item->lot])) {
+                    $found[] = ['sale' => $sale, 'item' => $item, 'lot' => $item->lot, 'lots' => []];
+                }
+            }
+        }
+
+        if ($found === []) {
+            return [];
+        }
+
+        $lots = self::lotList($this->stock(self::LOTS_OF, ['materials' => array_values(array_unique(array_map(static fn (array $f): int => (int) $f['item']->material, $found)))]));
+
+        foreach ($found as $i => $f) {
+            foreach ($lots[(int) $f['item']->material] ?? [] as $lot) {
+                if ($lot['rest'] + 1e-9 >= $f['item']->count) {
+                    $found[$i]['lots'][$lot['lot']] = $lot['rest'];
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Stefan 20.12.2026 «der manuell angelegte Bestand wird storniert und der reelle Bestand wird zugewiesen … kapseln»: the
+     * one way a recorded item gets real stock — the stock takes the recording back and books the pieces out of `$lot`, and the
+     * item names `$lot`, all in one act. The cleanup page, the item's row and booking in call this, nothing else books it.
+     * Answers the new goods out.
+     */
+    public function assignStock(int $itemId, int $lot): int
+    {
+        if (! $this->canAssignStock()) {
+            throw SalesError::noStockModule();
+        }
+
+        $item = null;
+
+        foreach ($this->sales() as $sale) {
+            foreach ($sale->items as $candidate) {
+                $item = $candidate->id === $itemId ? $candidate : $item;
+            }
+        }
+
+        if ($item === null || $item->lot === null || $lot <= 0) {
+            throw SalesError::nothingChosen();
+        }
+
+        $relation = $this->roles()->field('item_lot');
+        $answer   = ModelDoor::inAct(function () use ($item, $lot, $relation): int {
+            $issue = (int) $this->stock(self::REBOOK_RECORDED, ['lot' => $item->lot, 'to' => $lot]);
+            $this->modelWrite([['op' => 'set_values', 'record' => (string) $item->id, 'values' => [(string) $relation => (string) $lot]]]);
 
             return $issue;
         });

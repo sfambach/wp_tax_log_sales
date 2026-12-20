@@ -295,7 +295,7 @@ final class SalesPage
      *
      * @param array<string, string|int> $args
      */
-    private static function back(array $args): string
+    public static function back(array $args): string
     {
         $stage = sanitize_key((string) ($_POST['stage'] ?? ''));
 
@@ -389,6 +389,14 @@ final class SalesPage
         $materials = array_values(array_unique(array_filter(array_map(static fn (SoldItem $item): ?int => $item->material, $sale->items))));
         $labels    = $materials === [] ? [] : $this->service->labelsOf($materials);
         $here      = Link::area(self::url([]));
+        // Stefan 20.12.2026: a booked item that took a recorded lot can get real stock here, by the one form of the cleanup page.
+        $recorded  = [];
+
+        if (array_filter($sale->items, static fn (SoldItem $item): bool => $item->isBooked()) !== [] && $this->service->canAssignStock()) {
+            foreach ($this->service->recordedItems() as $row) {
+                $recorded[$row['item']->id] = $row['lots'];
+            }
+        }
 
         foreach ($sale->items as $item) {
             $material = $item->material === null ? '' : Link::to(OffersPage::materialUrl($item->material), $labels[$item->material] ?? '#' . $item->material, '', '', $here);
@@ -402,7 +410,9 @@ final class SalesPage
             $html .= '<li>' . esc_html(self::quantity($item->count) . ' × ' . $item->label . ' — ') . $state
                 . match (true) {
                     // Stefan 19.12.: a way back that cannot go now is grey, with the step back it needs.
-                    $item->isBooked()        => ' ' . ListPage::iconButton('editor-unlink', __('Release assignment', 'taxmod-sales'), disabled: self::bookedFirst()),
+                    $item->isBooked()        => ' ' . ListPage::iconButton('editor-unlink', __('Release assignment', 'taxmod-sales'), disabled: self::bookedFirst())
+                        . (! isset($recorded[$item->id]) ? '' : ' · ' . esc_html__('late recording', 'taxmod-sales') . ' '
+                            . ($recorded[$item->id] === [] ? esc_html__('(no stock yet)', 'taxmod-sales') : RecordedPage::assignForm($item, $recorded[$item->id], ['tab' => $tab] + ($stage === '' ? [] : ['stage' => $stage])))),
                     $item->material !== null => ' ' . $this->postButton(['do' => 'unassign', 'item' => $item->id, 'tab' => $tab] + ($stage === '' ? [] : ['stage' => $stage]), __('Release assignment', 'taxmod-sales'),
                         __('Remove the material of this item again?', 'taxmod-sales'), 'editor-unlink'),
                     default                  => ' ' . $this->assignAction($item, $tab, $stage),
@@ -545,6 +555,7 @@ final class SalesPage
             /* translators: %d: number of sales */
             'cancelled'  => '<div class="notice notice-success inline"><p>' . esc_html($n === 0 ? __('Booking undone.', 'taxmod-sales') : sprintf(_n('Booking of %d sale undone.', 'Booking of %d sales undone.', $n, 'taxmod-sales'), $n)) . '</p></div>',
             'booked'   => '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('%d sale booked.', '%d sales booked.', $n, 'taxmod-sales'), $n)) . '</p></div>',
+            'stock_assigned' => RecordedPage::message(),
             default    => '',
         };
     }
