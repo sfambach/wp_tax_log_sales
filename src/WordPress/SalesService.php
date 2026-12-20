@@ -28,6 +28,8 @@ final class SalesService
     /** The stock module's bookings (wp_tax_stock): the lots of materials, a recorded lot, a goods issue for a sale. */
     public const LOTS_OF = 'taxmod_stock_lots_of';
     public const BOOK_BACKFILL = 'taxmod_stock_book_backfill';
+    /** Stefan 20.12.2026: sales from this day on are booked only from stock; older ones may still be recorded (D-1260). */
+    public const RECORD_UNTIL = '2026-12-20';
     public const BOOK_SALE = 'taxmod_stock_book_sale';
     public const CANCEL_SALE = 'taxmod_stock_cancel_sale';
 
@@ -745,6 +747,7 @@ final class SalesService
         $materials = array_values(array_unique(array_filter([...array_map(static fn ($item): ?int => $item->material, $sale->items),
             ...array_map(static fn (PackingLine $line): int => $line->material, $sale->packing)])));
         $plan      = BookingPlan::of($sale, self::lotList($this->stock(self::LOTS_OF, ['materials' => $materials])));
+        BookingPlan::requireStock($sale, $plan, self::RECORD_UNTIL);
         $relation  = $this->roles()->field('item_lot');
         // Shop S2 / D-1720: the offer it came through, so the stock takes the piece from that offer's contingent in the same act.
         try {

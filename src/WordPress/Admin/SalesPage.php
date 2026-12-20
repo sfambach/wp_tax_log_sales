@@ -221,6 +221,8 @@ final class SalesPage
             'no_stage'            => __('The field «Stage» is not in the model yet.', 'taxmod-sales'),
             /* translators: %s: the sold item */
             'not_enough_stock'    => sprintf(__('Not enough free stock for «%s».', 'taxmod-sales'), $error->detail),
+            /* translators: %s: the sold item */
+            'no_stock_to_sell'    => sprintf(__('No stock for «%s»: book it in first (goods in or build order), then book the sale.', 'taxmod-sales'), $error->detail),
             'no_outbound_place'   => __('No goods-out place: give a storage place the place function «Goods out».', 'taxmod-sales'),
             'no_packing_material' => __('No packaging material chosen.', 'taxmod-sales'),
             /* translators: %s: the sale's number */
