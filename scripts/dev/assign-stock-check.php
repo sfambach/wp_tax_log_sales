@@ -17,6 +17,7 @@ if ($root === '' || ! is_readable($root . '/wp-load.php')) {
 
 define('WP_USE_THEMES', false);
 require $root . '/wp-load.php';
+require_once ABSPATH . 'wp-admin/includes/template.php';
 
 $modeller = getenv('TAXMOD_ROOT') ?: WP_PLUGIN_DIR . '/wp-taxonomy-modeler';
 require $modeller . '/scripts/dev/lib/no-write.php';
@@ -139,6 +140,21 @@ check('… drawn in a part the page script puts in place (id + data-taxmod-morph
 $again = $page();
 check('… and asks only once', ! str_contains($again, 'name="item" value="' . $refs['i1'] . '"'));
 check('… its place stays on the page, empty, for the next answer', str_contains($again, '<div id="taxmod-sales-booked-in" data-taxmod-morph></div>'));
+
+echo "\n== Design-Nachtcheck 21.12.: Bausteine statt Handarbeit ==\n";
+$form = \TaxmodSales\WordPress\Admin\RecordedPage::assignForm($itemOf($refs['s1']), [$real => 1.0, $real + 1000 => 2.0]);
+check('the lot choice is the modeller\'s select (SelectMarkup)', str_contains($form, 'class="taxmod-choice') && str_contains($form, 'name="lot"'), $form);
+check('… the oldest lot is chosen', (bool) preg_match('/<option value="' . $real . '" selected>/', $form), $form);
+$list = (new \TaxmodSales\WordPress\Admin\RecordedPage())->render();
+$bulk = preg_match('/<form[^>]*>(?:(?!<\/form>).)*value="' . \TaxmodSales\WordPress\Admin\RecordedPage::BULK . '"(?:(?!<\/form>).)*<\/form>/s', $list, $hit) ? $hit[0] : '';
+check('the bulk button stands in the list', $bulk !== '');
+check('… and is not blue (D-1683)', $bulk !== '' && ! str_contains($bulk, 'button-primary'), $bulk);
+\TaxmodSales\WordPress\Admin\RecordedPage::rememberBookedIn([$material]);
+$down = static fn (): \WP_Error => new \WP_Error('down', '__as stock down');
+add_filter(SalesService::RECORDED_LOTS, $down, 999);
+$failed = (new \TaxmodSales\WordPress\Admin\RecordedPage())->bookedInNotice();
+remove_filter(SalesService::RECORDED_LOTS, $down, 999);
+check('a stock error in the booked-in question shows, with its reason (not silent)', str_contains($failed, 'notice-error') && str_contains($failed, '__as stock down'), $failed === '' ? 'empty' : $failed);
 
 echo "\n== falscher Posten: abgelehnt, nichts geändert ==\n";
 $mark = $last();

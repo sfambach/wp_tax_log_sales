@@ -258,6 +258,7 @@ return [
         'late recording' => 'Nacherfassung',
         'Assign stock to all with stock (%d)' => 'Bestand allen mit Bestand zuweisen (%d)',
         'Assign stock' => 'Bestand zuweisen',
+        'New stock for sales with late recording could not be checked:' => 'Neuer Bestand für Verkäufe mit Nacherfassung konnte nicht geprüft werden:',
         'Give every recorded sale with stock its oldest fitting lot?' => 'Jedem nacherfassten Verkauf mit Bestand seinen ältesten passenden Posten zuweisen?',
         'Lot' => 'Posten',
         'No sale with a late recording.' => 'Kein Verkauf mit Nacherfassung.',
