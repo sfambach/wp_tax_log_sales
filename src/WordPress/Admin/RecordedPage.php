@@ -4,6 +4,7 @@ namespace TaxmodSales\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodSales\Core\SalesError;
@@ -49,13 +50,13 @@ final class RecordedPage
         $hint   = __('Sales booked before their stock was recorded took a lot recorded on the sale date. Where stock of the material lies now, «Assign stock» takes the recording back and books the sale from that stock, in one step.', 'taxmod-sales');
 
         if (! $this->service->canAssignStock()) {
-            return ListPage::page($screen, [], [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('The stock module does not offer this yet.', 'taxmod-sales') . '</p></div>']], Plugin::VERSION, hint: $hint);
+            return Screen::list($screen, [['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('The stock module does not offer this yet.', 'taxmod-sales') . '</p></div>']], '', Plugin::VERSION, hint: $hint);
         }
 
         try {
             $rows = $this->service->recordedItems();
         } catch (SalesError $error) {
-            return ListPage::page($screen, [], [['html' => '<div class="notice notice-error inline"><p>' . esc_html(SalesPage::reason($error)) . '</p></div>']], Plugin::VERSION, hint: $hint);
+            return Screen::list($screen, [['html' => '<div class="notice notice-error inline"><p>' . esc_html(SalesPage::reason($error)) . '</p></div>']], '', Plugin::VERSION, hint: $hint);
         }
 
         $labels = $rows === [] ? [] : $this->service->labelsOf(array_values(array_unique(array_map(static fn (array $r): int => (int) $r['item']->material, $rows))));
@@ -79,9 +80,9 @@ final class RecordedPage
             // Design-Nachtcheck 21.12. (D-1683): blue only on a row, the bulk button in the bar stays plain.
             . ListPage::button(sprintf(__('Assign stock to all with stock (%d)', 'taxmod-sales'), $ready)) . '</form>';
 
-        return ListPage::page($screen, [], [['html' => self::message() . $bulk
+        return Screen::list($screen, [['html' => self::message() . $bulk
             . Table::plain([[__('Sale', 'taxmod-sales')], [__('Item', 'taxmod-sales')], [__('Material', 'taxmod-sales')], [__('Recorded lot', 'taxmod-sales')], [__('Stock now', 'taxmod-sales')]],
-                $lines, __('No sale with a late recording.', 'taxmod-sales'))]], Plugin::VERSION, hint: $hint);
+                $lines, __('No sale with a late recording.', 'taxmod-sales'))]], '', Plugin::VERSION, hint: $hint);
     }
 
     /**

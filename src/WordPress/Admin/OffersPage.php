@@ -62,7 +62,8 @@ final class OffersPage
     {
         $screen  = __('Offers', 'taxmod-sales');
         $hint    = __('An offer is a material at a price on a channel (field «Channel», empty = eBay). «Create» fills in title, quantity from stock, postage and the text from the offer blocks; you can change the text afterwards. «Prepare» creates it unpublished at the channel, only «List» puts it online (D-977). Channels without an interface (e.g. AmiBay) give the text as BBCode and tasks «list»/«remove». The quantity follows stock and quota (reservation per offer); once nothing is left, the offer ends.', 'taxmod-sales');
-        $page    = static fn (array $sections, array $tiles = [], string $tabs = ''): string => ListPage::page($screen, $tiles, $sections, Plugin::VERSION, hint: $hint, tabs: $tabs);
+        // Stefan 21.12. (G23): the page kind «list», not the old parts.
+        $page    = static fn (array $sections, array $tiles = [], string $tabs = ''): string => Screen::list($screen, $sections, $tabs, Plugin::VERSION, hint: $hint, tiles: $tiles);
         $missing = $this->service->missing();
 
         if ($missing !== []) {
@@ -272,7 +273,8 @@ final class OffersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="4">' . esc_html__('Nothing ready for sale without an offer. Stock becomes ready for sale in a sales box or when reserved for an offer.', 'taxmod-sales') . '</td></tr>';
         }
 
-        return Table::list([
+        // G17 (Stefan 21.12.): every list stands under the one bar.
+        return Bar::list('') . Table::list([
             [__('Material', 'taxmod-sales')],
             [__('Ready for sale', 'taxmod-sales'), '12%'],
         ], $rows, '', false, '9em');
