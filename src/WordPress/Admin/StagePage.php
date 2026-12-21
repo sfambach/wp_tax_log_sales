@@ -6,6 +6,7 @@ use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Admin\RecordPick;
 use TaxmodSales\Core\Packing;
@@ -59,10 +60,11 @@ final class StagePage
     public function render(): string
     {
         $name    = $this->stage === self::ALL ? __('All stages', 'taxmod-sales') : self::names()[$this->stage];
-        $page    = fn (string $html, string $bar = '', ?int $count = null): string => ListPage::page(
+        // Stefan 21.12. (G23): the page kind «list», not the old parts.
+        $page    = fn (string $html, string $bar = '', ?int $count = null): string => Screen::list(
             /* translators: 1: stage, 2: number of sales in it */
             $count === null ? $name : sprintf(__('%1$s (%2$s)', 'taxmod-sales'), $name, ListPage::number($count, 0)),
-            [], [['html' => $html]], Plugin::VERSION, hint: self::hint($this->stage), tabs: $bar);
+            [['html' => $html]], $bar, Plugin::VERSION, hint: self::hint($this->stage));
         $missing = $this->service->missingRoles();
 
         if ($missing !== []) {

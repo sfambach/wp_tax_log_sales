@@ -7,6 +7,7 @@ use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\ObjectNumber;
 use Taxmod\WordPress\Admin\StatusBar;
 use TaxmodSales\Core\Sale;
@@ -47,7 +48,8 @@ final class SalesPage
     {
         $screen = __('Sales', 'taxmod-sales');
         $hint   = __('A sale is booked when every item has a material and has left a stock lot. Without stock it is refused; only sales before 20.12.2026 still record missing stock at the sale date (D-1260, D-1800).', 'taxmod-sales');
-        $page   = static fn (array $sections, string $tabs = ''): string => ListPage::page($screen, [], $sections, Plugin::VERSION, hint: $hint, tabs: $tabs);
+        // Stefan 21.12. (G23): the page kind «list», not the old parts.
+        $page   = static fn (array $sections, string $tabs = ''): string => Screen::list($screen, $sections, $tabs, Plugin::VERSION, hint: $hint);
         $missing = $this->service->missingRoles();
 
         if ($missing !== []) {
