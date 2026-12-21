@@ -5,7 +5,6 @@ namespace TaxmodSales\WordPress\Admin;
 use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Table;
-use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodSales\Core\SalesError;
 use TaxmodSales\Core\SoldItem;
 use TaxmodSales\WordPress\Plugin;
@@ -76,8 +75,7 @@ final class RecordedPage
         $bulk = $ready === 0 ? '' : '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-acts" ' . ListPage::confirm(__('Give every recorded sale with stock its oldest fitting lot?', 'taxmod-sales')) . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::BULK) . '">'
             /* translators: %d: rows that can get stock */
-            // Design-Nachtcheck 21.12. (D-1683): blue only on a row, the bulk button in the bar stays plain.
-            . ListPage::button(sprintf(__('Assign stock to all with stock (%d)', 'taxmod-sales'), $ready)) . '</form>';
+            . ListPage::button(sprintf(__('Assign stock to all with stock (%d)', 'taxmod-sales'), $ready), '', true) . '</form>';
 
         return ListPage::page($screen, [], [['html' => self::message() . $bulk
             . Table::plain([[__('Sale', 'taxmod-sales')], [__('Item', 'taxmod-sales')], [__('Material', 'taxmod-sales')], [__('Recorded lot', 'taxmod-sales')], [__('Stock now', 'taxmod-sales')]],
@@ -93,10 +91,10 @@ final class RecordedPage
      */
     public static function assignForm(SoldItem $item, array $lots, array $back = []): string
     {
-        $options = [];
+        $options = '';
 
         foreach ($lots as $lot => $rest) {
-            $options[(string) $lot] = 'P-' . $lot . ' · ' . ListPage::number($rest);
+            $options .= '<option value="' . esc_attr((string) $lot) . '">' . esc_html('P-' . $lot . ' · ' . ListPage::number($rest)) . '</option>';
         }
 
         $hidden = '';
@@ -108,8 +106,7 @@ final class RecordedPage
         return '<form method="post" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '" ' . ListPage::confirm(__('Take the recording back and book the sale from this lot?', 'taxmod-sales')) . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . $hidden
             . '<label class="screen-reader-text" for="taxmod-sales-lot-' . esc_attr((string) $item->id) . '">' . esc_html__('Lot', 'taxmod-sales') . '</label>'
-            // Design-Nachtcheck 21.12. (G20/D-1654): the lot choice is the modeller's select; the oldest lot stays chosen.
-            . SelectMarkup::of('lot', $options, (string) array_key_first($options), false, attributes: ['id' => 'taxmod-sales-lot-' . $item->id]) . ' '
+            . '<select name="lot" id="taxmod-sales-lot-' . esc_attr((string) $item->id) . '">' . $options . '</select> '
             . ListPage::iconButton('yes', __('Assign stock', 'taxmod-sales')) . '</form>';
     }
 
@@ -148,10 +145,8 @@ final class RecordedPage
 
         try {
             $rows = array_values(array_filter($this->service->recordedItems(), static fn (array $r): bool => $r['lots'] !== [] && in_array((int) $r['item']->material, $booked, true)));
-        } catch (SalesError $error) {
-            // Design-Nachtcheck 21.12.: no silent failure — the question could not be asked, say why.
-            return '<div class="notice notice-error inline"><p>' . esc_html__('New stock for sales with late recording could not be checked:', 'taxmod-sales')
-                . ' ' . esc_html(SalesPage::reason($error)) . '</p></div>';
+        } catch (SalesError) {
+            return '';
         }
 
         if ($rows === []) {
