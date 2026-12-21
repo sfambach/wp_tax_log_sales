@@ -319,12 +319,27 @@ final class SalesPage
         $rows  = '';
         $names = self::stateNames();
 
+        // Stefan 20.12.: the assigned material by its own name beside the sold text, so a wrong assignment shows (V-41857) — one read.
+        $assigned = [];
+
         foreach ($shown as $sale) {
-            $items = implode('<br>', array_map(static fn (SoldItem $item): string => esc_html(self::quantity($item->count) . ' × ') . self::itemName($item)
+            foreach ($sale->items as $item) {
+                if ($item->material !== null) {
+                    $assigned[$item->material] = $item->material;
+                }
+            }
+        }
+
+        $materials = $assigned === [] ? [] : $this->service->labelsOf(array_values($assigned));
+
+        foreach ($shown as $sale) {
+            $items = implode('<br>', array_map(static fn (SoldItem $item): string => esc_html(self::quantity($item->count) . ' × ') . self::itemName($item, $materials)
                 . ($item->material === null ? ' <em>(' . esc_html__('without material', 'taxmod-sales') . ')</em>' : ''), $sale->items));
 
             $rows .= ListPage::row(self::FORM, (string) $sale->id, [
-                self::saleCell($sale),
+                // Stefan 20.12.: the sale's number and the platform's own number (eBay) each in a column of its own.
+                self::number(Plugin::SALE_KIND, $sale->id),
+                esc_html(trim($sale->platform . ' ' . $sale->number)),
                 ListPage::dateCell($sale->day()),
                 esc_html($sale->buyer),
                 $items,
@@ -336,7 +351,7 @@ final class SalesPage
         }
 
         if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('No sales.', 'taxmod-sales') . '</td></tr>';
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="8">' . esc_html__('No sales.', 'taxmod-sales') . '</td></tr>';
         }
 
         // Live-Check 64 (30.11.): beside the navigation «Artikel» kept almost nothing — the default actions width (21em) took the row,
@@ -344,8 +359,9 @@ final class SalesPage
         // Live-Check 65: fixed em widths left «Artikel» 52 px at 1137 px; shares of the row leave it about half of it at any width.
         // Nacht-Review 12.12., Nr. 35: the object first, then its date — as the Wareneingang («Bestellung», «Bestellt am»).
         return $html . Table::list([
-            [__('Sale', 'taxmod-sales'), '16%'],
-            [__('Sold on', 'taxmod-sales'), '12%'],
+            [__('Sale', 'taxmod-sales'), '8%'],
+            [__('External number', 'taxmod-sales'), '13%'],
+            [__('Sold on', 'taxmod-sales'), '11%'],
             [__('Buyer', 'taxmod-sales'), '14%'],
             [__('Item', 'taxmod-sales')],
             [__('Status', 'taxmod-sales'), '10%'],
@@ -532,10 +548,23 @@ final class SalesPage
         return class_exists(ObjectNumber::class) ? ObjectNumber::link($kind, $record, '') : esc_html((string) $record);
     }
 
-    /** D-1680 (Nacht-Review 12.12., Nr. 6): a sold item with a material is a link to that material. */
-    public static function itemName(SoldItem $item): string
+    /**
+     * D-1680 (Nacht-Review 12.12., Nr. 6): a sold item with a material is a link to that material. Stefan 20.12.: given the
+     * materials' names, the sold text stays as it came and the material follows under it by its own name — a wrong one shows.
+     *
+     * @param array<int, string> $materials material → its name
+     */
+    public static function itemName(SoldItem $item, array $materials = []): string
     {
-        return $item->material === null ? esc_html($item->label) : Link::to(OffersPage::materialUrl($item->material), $item->label);
+        if ($item->material === null) {
+            return esc_html($item->label);
+        }
+
+        if ($materials === []) {
+            return Link::to(OffersPage::materialUrl($item->material), $item->label);
+        }
+
+        return esc_html($item->label) . '<br><span class="description">→ ' . Link::to(OffersPage::materialUrl($item->material), $materials[$item->material] ?? '#' . $item->material) . '</span>';
     }
 
     private function stockNotice(): string
