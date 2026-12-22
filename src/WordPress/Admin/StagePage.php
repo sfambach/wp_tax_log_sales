@@ -535,15 +535,15 @@ final class StagePage
 
         if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'carried') {
             /* translators: %d: number of sales */
-            $html .= '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('The stage of %d sale was taken from the eBay shipping page.', 'The stage of %d sales was taken from the eBay shipping page.', $n, 'taxmod-sales'), $n)) . '</p></div>';
+            $html .= '<div class="notice notice-success"><p>' . esc_html(sprintf(_n('The stage of %d sale was taken from the eBay shipping page.', 'The stage of %d sales was taken from the eBay shipping page.', $n, 'taxmod-sales'), $n)) . '</p></div>';
         }
 
         if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'packed') {
-            $html .= '<div class="notice notice-success inline"><p>' . esc_html__('Packaging saved.', 'taxmod-sales') . '</p></div>';
+            $html .= '<div class="notice notice-success"><p>' . esc_html__('Packaging saved.', 'taxmod-sales') . '</p></div>';
         }
 
         if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'stepped' && ! Bulk::nothingDone()) {
-            $html .= '<div class="notice notice-success inline"><p>' . esc_html(sanitize_key((string) ($_GET['way'] ?? '')) === 'back'
+            $html .= '<div class="notice notice-success"><p>' . esc_html(sanitize_key((string) ($_GET['way'] ?? '')) === 'back'
                 /* translators: %d: number of sales */
                 ? sprintf(_n('%d sale one stage back.', '%d sales one stage back.', $n, 'taxmod-sales'), $n)
                 /* translators: %d: number of sales */
@@ -554,7 +554,7 @@ final class StagePage
 
         if (sanitize_key((string) ($_GET['msg'] ?? '')) === 'moved' && $to !== null && $to !== self::ALL && ! Bulk::nothingDone()) {
             /* translators: 1: number of sales, 2: stage */
-            $html .= '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('%1$d sale to «%2$s».', '%1$d sales to «%2$s».', $n, 'taxmod-sales'), $n, self::names()[$to])) . '</p></div>';
+            $html .= '<div class="notice notice-success"><p>' . esc_html(sprintf(_n('%1$d sale to «%2$s».', '%1$d sales to «%2$s».', $n, 'taxmod-sales'), $n, self::names()[$to])) . '</p></div>';
         }
 
         // An act in a sale's details (assign, unassign) comes back here with the sales page's own notice.

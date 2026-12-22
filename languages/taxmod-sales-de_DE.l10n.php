@@ -68,6 +68,7 @@ return [
         'Buyer'                                                                          => 'Käufer',
         'Cancel sale'                                                                    => 'Verkauf stornieren',
         'Channel'                                                                        => 'Kanal',
+        '(default, field «Channel» empty)'                                              => '(Standard, Feld «Kanal» leer)',
         'Channel unknown'                                                                => 'Kanal unbekannt',
         'Channel: %s'                                                                    => 'Kanal: %s',
         'Channels without an interface (comma separated; name as the company on the offer)' => 'Kanäle ohne Schnittstelle (Komma getrennt; Name wie die Firma am Angebot)',
