@@ -581,13 +581,13 @@ final class SalesPage
 
         return Bulk::notice() . match (Bulk::nothingDone() ? '' : sanitize_key((string) ($_GET['msg'] ?? ''))) {
             /* translators: %d: number of sold items */
-            'assigned' => '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('Material assigned to %d item.', 'Material assigned to %d item.', $n, 'taxmod-sales'), $n)) . '</p></div>',
+            'assigned' => '<div class="notice notice-success"><p>' . esc_html(sprintf(_n('Material assigned to %d item.', 'Material assigned to %d item.', $n, 'taxmod-sales'), $n)) . '</p></div>',
             /* translators: %d: number of sales */
             /* translators: %d: number of sold items */
-            'unassigned' => '<div class="notice notice-success inline"><p>' . esc_html($n === 0 ? __('Assignment released.', 'taxmod-sales') : sprintf(_n('Assignment released on %d item.', 'Assignment released on %d items.', $n, 'taxmod-sales'), $n)) . '</p></div>',
+            'unassigned' => '<div class="notice notice-success"><p>' . esc_html($n === 0 ? __('Assignment released.', 'taxmod-sales') : sprintf(_n('Assignment released on %d item.', 'Assignment released on %d items.', $n, 'taxmod-sales'), $n)) . '</p></div>',
             /* translators: %d: number of sales */
-            'cancelled'  => '<div class="notice notice-success inline"><p>' . esc_html($n === 0 ? __('Booking undone.', 'taxmod-sales') : sprintf(_n('Booking of %d sale undone.', 'Booking of %d sales undone.', $n, 'taxmod-sales'), $n)) . '</p></div>',
-            'booked'   => '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('%d sale booked.', '%d sales booked.', $n, 'taxmod-sales'), $n)) . '</p></div>',
+            'cancelled'  => '<div class="notice notice-success"><p>' . esc_html($n === 0 ? __('Booking undone.', 'taxmod-sales') : sprintf(_n('Booking of %d sale undone.', 'Booking of %d sales undone.', $n, 'taxmod-sales'), $n)) . '</p></div>',
+            'booked'   => '<div class="notice notice-success"><p>' . esc_html(sprintf(_n('%d sale booked.', '%d sales booked.', $n, 'taxmod-sales'), $n)) . '</p></div>',
             'stock_assigned' => RecordedPage::message(),
             default    => '',
         };
