@@ -55,6 +55,24 @@ final class Plugin
         add_action('plugins_loaded', [$this, 'bootWhenModellerIsThere']);
     }
 
+    /** The node «Angebotsbausteine», read once per request: the filter below fires for every row of a tree list. 0 = none. */
+    private static ?int $blockNode = null;
+
+    /** `taxmod_node_home`: the offer blocks' node opens on their list in Offers (Stefan 22.12.); any other answer stays as it is. */
+    public static function nodeHome(mixed $url, int $node = 0): mixed
+    {
+        if (is_string($url) && $url !== '' || $node <= 0) {
+            return $url;
+        }
+
+        if (self::$blockNode === null) {
+            $offers          = new OfferService();
+            self::$blockNode = $offers->canOffer() ? $offers->blockNode() : 0;
+        }
+
+        return self::$blockNode > 0 && $node === self::$blockNode ? OffersPage::url(['view' => OffersPage::BLOCKS]) : $url;
+    }
+
     public function bootWhenModellerIsThere(): void
     {
         if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER, '<')) {
@@ -99,6 +117,8 @@ final class Plugin
         add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::SALE_KIND => __('Sale', 'taxmod-sales')]);
         add_filter('taxmod_scan_links', static fn (mixed $links, mixed $kind, mixed $record): array => (is_array($links) ? $links : [])
             + ($kind === self::SALE_KIND && (int) $record > 0 ? [__('Open sales', 'taxmod-sales') => SalesPage::url(['tab' => 'all'])] : []), 10, 3);
+        // Stefan 22.12.: the node «Angebotsbausteine» opens on this module's list of the blocks, before the stock module's whole tree.
+        add_filter('taxmod_node_home', [self::class, 'nodeHome'], 5, 2);
         // D-1085: a module's page opens inside the logistics frame; the stock module draws the navigation.
         add_filter('taxmod_logistics_pages', static function (mixed $pages): array {
             $pages   = is_array($pages) ? $pages : [];

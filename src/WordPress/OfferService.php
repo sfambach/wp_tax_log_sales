@@ -243,6 +243,19 @@ final class OfferService
         return Offers::blocks($this->field(...), $this->ask(fn (): array => ModelDoor::shared()->records($s->node('offer_block'))));
     }
 
+    /**
+     * The blocks for their own list (Stefan 22.12.: «Angebotsbausteine bearbeiten» opened the whole tree, not the texts).
+     *
+     * @return list<array{id: int, name: string, text: string, position: string}>
+     */
+    public function blockRows(): array
+    {
+        $this->guard();
+        $s = $this->roles();
+
+        return Offers::blockRows($this->field(...), $this->ask(fn (): array => ModelDoor::shared()->records($s->node('offer_block'))), $s->field('label'));
+    }
+
     /** His approved texts as the first blocks, one act with one undo (D-1611); only while there are none. */
     public function seedBlocks(): int
     {

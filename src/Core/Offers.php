@@ -73,20 +73,34 @@ final class Offers
      */
     public static function blocks(\Closure $field, array $blocks): array
     {
+        return array_values(array_map(static fn (array $row): string => $row['text'], array_filter(self::blockRows($field, $blocks), static fn (array $row): bool => trim($row['text']) !== '')));
+    }
+
+    /**
+     * Every block in its order (position, then age) with its name and text — the list «Angebotsbausteine» shows also the empty
+     * ones, so none hides from him.
+     *
+     * @param \Closure(string): int                $field  role → field id (0 when an optional one is not set)
+     * @param array<int, array<int, list<string>>> $blocks record → relation → values
+     * @return list<array{id: int, name: string, text: string, position: string}>
+     */
+    public static function blockRows(\Closure $field, array $blocks, int $label = 0): array
+    {
         $rows = [];
 
         foreach ($blocks as $id => $values) {
-            $text = (string) ($values[$field('block_text')][0] ?? '');
-
-            if (trim($text) !== '') {
-                $position = $values[$field('block_position')][0] ?? '';
-                $rows[]   = [is_numeric($position) ? (float) $position : PHP_FLOAT_MAX, (int) $id, $text];
-            }
+            $position = (string) ($values[$field('block_position')][0] ?? '');
+            $rows[]   = [is_numeric($position) ? (float) $position : PHP_FLOAT_MAX, (int) $id, [
+                'id'       => (int) $id,
+                'name'     => $label > 0 ? (string) ($values[$label][0] ?? '') : '',
+                'text'     => (string) ($values[$field('block_text')][0] ?? ''),
+                'position' => $position,
+            ]];
         }
 
         usort($rows, static fn (array $a, array $b): int => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
 
-        return array_map(static fn (array $row): string => $row[2], $rows);
+        return array_map(static fn (array $row): array => $row[2], $rows);
     }
 
     /** @param list<Offer> $offers @return array<string, int> state → number of offers */
