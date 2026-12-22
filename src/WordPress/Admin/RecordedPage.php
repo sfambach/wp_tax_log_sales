@@ -4,6 +4,7 @@ namespace TaxmodSales\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\ObjectNumber;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Draw\SelectMarkup;
@@ -69,7 +70,7 @@ final class RecordedPage
                 SalesPage::saleCell($row['sale']),
                 esc_html($row['item']->label),
                 Link::to(OffersPage::materialUrl((int) $row['item']->material), $labels[(int) $row['item']->material] ?? '#' . $row['item']->material),
-                esc_html('P-' . $row['lot']),
+                esc_html(ObjectNumber::text('P', (int) $row['lot'])),
                 $row['lots'] === [] ? esc_html__('No stock yet', 'taxmod-sales') : self::assignForm($row['item'], $row['lots'], ['return' => 'recorded']),
             ];
         }
@@ -97,7 +98,7 @@ final class RecordedPage
         $options = [];
 
         foreach ($lots as $lot => $rest) {
-            $options[(string) $lot] = 'P-' . $lot . ' · ' . ListPage::number($rest);
+            $options[(string) $lot] = ObjectNumber::text('P', (int) $lot) . ' · ' . ListPage::number($rest);
         }
 
         $hidden = '';
@@ -164,7 +165,7 @@ final class RecordedPage
         $items = '';
 
         foreach ($rows as $row) {
-            $items .= '<li>' . SalesPage::saleCell($row['sale']) . ' · ' . esc_html($row['item']->label) . ' · ' . esc_html('P-' . $row['lot']) . ' '
+            $items .= '<li>' . SalesPage::saleCell($row['sale']) . ' · ' . esc_html($row['item']->label) . ' · ' . esc_html(ObjectNumber::text('P', (int) $row['lot'])) . ' '
                 . self::assignForm($row['item'], $row['lots'], ['return' => 'referer']) . '</li>';
         }
 

@@ -399,8 +399,11 @@ final class OffersPage
             default       => [self::BULK_PREPARE => __('Prepare / update', 'taxmod-sales'), self::BULK_WITHDRAW => __('Back to draft', 'taxmod-sales'), self::BULK_END => __('End', 'taxmod-sales'),
                 self::BULK_REMOVE => self::bulkRemove()],
         };
+        // D-1545: the offers come page by page through the one building block; the count names them all.
+        $page   = ListPage::paged('sales-offers-' . $tab, $shown, static fn (array $query): string => self::url(['tab' => $tab] + $query));
+        $shown  = $page['rows'];
         $html   = '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
-            . Bar::bulk(self::FORM, self::NONCE, $bulk, $count, '', true);
+            . Bar::bulk(self::FORM, self::NONCE, $bulk, $count, '', true, pages: $page['pages']);
         $labels = $this->service->materialLabels($shown);
         $names  = self::stateNames();
         $rows   = '';
