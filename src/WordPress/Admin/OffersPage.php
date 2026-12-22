@@ -7,6 +7,8 @@ use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
+use Taxmod\Core\Renderer\Control;
+use Taxmod\WordPress\Draw\ControlMarkup;
 use Taxmod\Core\Tile\Tile;
 use Taxmod\Core\Tile\TileTone;
 use Taxmod\WordPress\Admin\ListPage;
@@ -380,7 +382,8 @@ final class OffersPage
             . '<label>' . esc_html__('at most (€)', 'taxmod-sales') . ' ' . ListPage::field(InputKind::Decimal, 'postage_cap', self::amount($d['postage_cap'])) . '</label></p>'
             . '<p><label>' . esc_html__('Channels without an interface (comma separated; name as the company on the offer)', 'taxmod-sales') . ' '
             . ListPage::field(InputKind::Line, 'manual_channels', implode(', ', Channels::manualNames())) . '</label> '
-            . ListPage::button(__('Save', 'taxmod-sales'), icon: 'saved') . '</p></form>';
+            // Stefan 22.12.: the one save button — the diskette, grey until something here changed (G28).
+            . ControlMarkup::button(Control::saving('submit', '1', __('Save', 'taxmod-sales'), __('Save', 'taxmod-sales'))) . '</p></form>';
     }
 
     /** @param list<Offer> $shown */
@@ -600,15 +603,18 @@ final class OffersPage
                 'record'   => $offer->id,
                 'facts'    => [
                     /* translators: %s: channel */
-                    [__('Channel', 'taxmod-sales'), esc_html($at) . ($address === '' ? '' : ' · ' . Link::to($address, sprintf(__('view at %s', 'taxmod-sales'), $at)))],
+                    // Stefan 22.12.: an empty «Kanal» means eBay (Shop S2) — the head says it is the default, so the empty field is no riddle.
+                    [__('Channel', 'taxmod-sales'), esc_html($at) . ($offer->company === null && $channel !== null ? ' ' . esc_html__('(default, field «Channel» empty)', 'taxmod-sales') : '')
+                        . ($address === '' ? '' : ' · ' . Link::to($address, sprintf(__('view at %s', 'taxmod-sales'), $at)))],
                     [__('Price', 'taxmod-sales'), $offer->price === null ? '—' : esc_html(ListPage::money($offer->price))],
                     [__('Quantity', 'taxmod-sales'), esc_html(ListPage::number($offer->count, 0))],
                 ],
                 'pictures' => $offer->material === null ? [] : [$offer->material],
             ],
             'bar'       => Bar::buttons([
-                // The diskette first (D-1308); it sends the form below. Not blue: the bar is page level (D-1683).
-                ListPage::button(__('Save', 'taxmod-sales'), '', false, '', '', $form, [], 'saved'),
+                // The diskette first (D-1308); it sends the form below. Not blue: the bar is page level (D-1683). Stefan 22.12. (offer
+                // 130083): the renderer's save button — the diskette alone, grey until the form changed — like the Wareneingang (G28).
+                ControlMarkup::button(Control::saving('submit', '1', __('Save', 'taxmod-sales'), __('Save', 'taxmod-sales'), form: $form)),
                 $this->postButton(['do' => 'refill', 'offer' => $offer->id, 'editing' => 1], __('Refill text from blocks', 'taxmod-sales'),
                     __('Refill the text from the offer blocks? Your changes to the text will be lost.', 'taxmod-sales'), 'update')
                     . ' ' . $this->buttons($offer, '', true),
@@ -730,7 +736,7 @@ final class OffersPage
             default     => '',
         };
 
-        return Bulk::notice() . ($text === '' || Bulk::nothingDone() ? '' : '<div class="notice notice-success inline"><p>' . esc_html($text) . '</p></div>');
+        return Bulk::notice() . ($text === '' || Bulk::nothingDone() ? '' : '<div class="notice notice-success"><p>' . esc_html($text) . '</p></div>');
     }
 
     /** @return array<string, string> */

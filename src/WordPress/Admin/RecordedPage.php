@@ -259,6 +259,6 @@ final class RecordedPage
     private static function assigned(int $n): string
     {
         /* translators: %d: number of sold items */
-        return '<div class="notice notice-success inline"><p>' . esc_html(sprintf(_n('Stock assigned to %d item; its recording is cancelled.', 'Stock assigned to %d items; their recordings are cancelled.', $n, 'taxmod-sales'), $n)) . '</p></div>';
+        return '<div class="notice notice-success"><p>' . esc_html(sprintf(_n('Stock assigned to %d item; its recording is cancelled.', 'Stock assigned to %d items; their recordings are cancelled.', $n, 'taxmod-sales'), $n)) . '</p></div>';
     }
 }
