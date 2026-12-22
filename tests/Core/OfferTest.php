@@ -87,6 +87,28 @@ final class OfferTest extends TestCase
         self::assertStringNotContainsString('http', $all);
     }
 
+    public function testABareBoardIsNotOfferedAsBuilt(): void
+    {
+        $blocks = array_map(static fn (array $b): string => $b[1], OfferText::defaults());
+        $bare   = OfferText::compose($blocks, OfferText::values('Mega-Shield 1.2', '', '', '', 1.0, 4.9, 1.8, 1.0, 0.5, null, '', '', OfferText::BARE));
+        $built  = OfferText::compose($blocks, OfferText::values('VB', '', '', '', 1.0, 9.9, 1.8, 2.0, 0.5, 0.2, 'Lötzinn', '', OfferText::BUILT, ['U1 (MAX232)', 'JP1 (Jumper)']));
+        $bought = OfferText::compose($blocks, OfferText::values('Kabel', '', '', '', 1.0, 3.9, 1.8, 1.0, 0.5));
+
+        self::assertStringNotContainsString('sie funktioniert', $bare);
+        self::assertStringContainsString('Ich habe die Platine selbst einmal für mich aufgebaut und getestet.', $bare);
+        self::assertStringContainsString('Leere Platine, unbestückt', $bare);
+        self::assertStringContainsString('Lötkolben', $bare);
+        self::assertStringContainsString('selbst aufgebaut, sie funktioniert', $built);
+        self::assertStringNotContainsString('Lötkolben', $built);
+        self::assertStringNotContainsString('Leere Platine', $built);
+        self::assertStringNotContainsString('einmal für mich', $built);
+        self::assertStringContainsString('**Nicht im Lieferumfang:** U1 (MAX232), JP1 (Jumper).', $built);
+        self::assertStringNotContainsString('Nicht im Lieferumfang', $bare);
+        self::assertStringNotContainsString('selbst aufgebaut', $bought);
+        self::assertStringNotContainsString('Bastelprojekt', $bought);
+        self::assertStringNotContainsString('{?', $bare . $built . $bought);
+    }
+
     public function testSuggestedPriceIsCostPackingMarkupUpToNinety(): void
     {
         self::assertSame(2.90, OfferText::suggestedPrice(0.72, 0.50, 1.00));

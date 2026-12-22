@@ -14,7 +14,11 @@ namespace TaxmodSales\Core;
 final class OfferText
 {
     /** The placeholders a block may use, for the hint beside the blocks. */
-    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn', 'versandarten'];
+    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn', 'versandarten', 'nicht_dabei', '?gebaut', '?leerplatine'];
+
+    /** E14/E24: what the material is — a board built here, a bare board of a revision, or something else (bought). */
+    public const BUILT = 'built';
+    public const BARE  = 'bare';
 
     /**
      * Stefan 05.12. (card «Kosten + Aufschlag, auf ,90»): the price a new offer proposes — landed cost per piece, packing and a
@@ -46,11 +50,12 @@ final class OfferText
 
             foreach (preg_split('~\R~', trim($block)) ?: [] as $line) {
                 $empty = false;
-                $line  = (string) preg_replace_callback('~\{([a-z_]+)\}~', static function (array $m) use ($values, &$empty): string {
-                    $value = trim($values[$m[1]] ?? '');
+                // E14/E24: «{?name}» writes nothing — it only keeps its line while the fact holds («{?gebaut}», «{?leerplatine}»).
+                $line  = (string) preg_replace_callback('~\{(\??)([a-z_]+)\}~', static function (array $m) use ($values, &$empty): string {
+                    $value = trim($values[$m[2]] ?? '');
                     $empty = $empty || $value === '';
 
-                    return $value;
+                    return $m[1] === '?' ? '' : $value;
                 }, $line);
 
                 if (! $empty) {
@@ -74,7 +79,11 @@ final class OfferText
      *
      * @return array<string, string>
      */
-    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', string $methods = ''): array
+    /**
+     * @param string       $kind        {@see self::BUILT}, {@see self::BARE} or '' (E14)
+     * @param list<string> $notSupplied E24: the positions the boards are delivered without, «JP1 (Jumper)»
+     */
+    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', string $methods = '', string $kind = '', array $notSupplied = []): array
     {
         $euro   = static fn (?float $v): string => $v === null ? '' : number_format($v, 2, ',', '.') . ' €';
         $use    = $consumables !== null && $consumables > 0 ? $consumables : null;
@@ -94,6 +103,9 @@ final class OfferText
             'verbrauch_inhalt' => $use === null ? '' : trim($contents),
             'gewinn'       => $euro($profit),
             'versandarten' => $methods,
+            'nicht_dabei'  => implode(', ', array_values(array_unique(array_filter(array_map('trim', $notSupplied))))),
+            'gebaut'       => $kind === self::BUILT ? '1' : '',
+            'leerplatine'  => $kind === self::BARE ? '1' : '',
         ];
     }
 
@@ -139,11 +151,14 @@ final class OfferText
     {
         return [
             ['Einleitung', "**{titel}**\n\n{beschreibung}"],
-            ['Zustand', 'Ich habe die Platine selbst aufgebaut, sie funktioniert.'],
-            ['Lieferumfang', "**Lieferumfang:** 1 × {titel}.\nIm Paket liegt ein Zettel mit QR-Code zur Bauanleitung."],
+            // E14 (live 22.12., Angebot 140868): a bare board is not built — its own line.
+            ['Zustand', "{?gebaut}Ich habe die Platine selbst aufgebaut, sie funktioniert.\n{?leerplatine}Leere Platine, unbestückt – die Bauteile sind nicht dabei. Ich habe die Platine selbst einmal für mich aufgebaut und getestet."],
+            // E24: what the boards are delivered without is said.
+            ['Lieferumfang', "**Lieferumfang:** 1 × {titel}.\n**Nicht im Lieferumfang:** {nicht_dabei}.\nIm Paket liegt ein Zettel mit QR-Code zur Bauanleitung."],
             ['Fundstelle', "**Wo finde ich mehr?** Das Projekt heißt «{projekt}».\nAuf GitHub heißt es «{github}».\nMeine Bauanleitung mit Bildern findest du mit der Suche nach «{projekt}» und «Stefan's WebBlog»."],
             ['Kosten', "**Was kostet was? Ehrlich aufgeschlüsselt:**\n- Material (anteilig inkl. Versand und Zoll): {material}\n- Verpackung und Beileger: ca. {verpackung}\n- Verbrauchsmaterial ({verbrauch_inhalt}), pauschal je Lötstelle: ca. {verbrauch}\n- Mein Gewinn: ca. {gewinn}\n- Versand zu dir: {porto} (reine Portokosten)"],
-            ['Bastelprojekt', '**Bastelprojekt, kein fertiges Produkt.** Du brauchst einen Lötkolben und etwas Erfahrung. Wenn du dir unsicher bist, lieber nicht bieten – wer sich vorher kurz einliest, schafft das aber gut.'],
+            // E14: the soldering iron is needed for a bare board, or for what a built one comes without.
+            ['Bastelprojekt', "{?leerplatine}**Bastelprojekt, kein fertiges Produkt.** Du brauchst einen Lötkolben und etwas Erfahrung. Wenn du dir unsicher bist, lieber nicht bieten – wer sich vorher kurz einliest, schafft das aber gut.\n{?gebaut}**Bastelprojekt, kein fertiges Produkt.** Die Platine ist bestückt und getestet; was nicht im Lieferumfang ist, ergänzt du selbst."],
             ['Versand', "**Versand:** Du wählst: {versandarten}.\nBrief ohne Sendungsverfolgung: Ab der Übergabe an die Post trägst du das Versandrisiko (Privatverkauf). Geht er verloren, erstattet die Post nichts.\nBei mehreren Artikeln fasse ich den Versand zusammen."],
             ['Schluss', "Privatverkauf, keine Garantie oder Rücknahme. Gibt es ein Problem, schreib mir einfach – ich helfe gern.\n\nViel Spaß beim Basteln!"],
         ];
