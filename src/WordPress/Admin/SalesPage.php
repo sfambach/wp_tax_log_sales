@@ -87,7 +87,8 @@ final class SalesPage
                 ListPage::fail(__('No permission.', 'taxmod-sales'));
             }
 
-            ListPage::nonce(self::NONCE);
+            // VK11 (Ablauf-Test 23.12.): «Verkauft» offers the way back of a sale in its own bar — that form carries the stage page's nonce.
+            ListPage::nonce($action !== self::ACTION && isset($_POST['stage']) ? StagePage::NONCE : self::NONCE);
 
             if (in_array($action, [self::BULK_BOOK, self::BULK_UNASSIGN, self::BULK_CANCEL], true) && $this->ticked() === []) {
                 ListPage::fail(__('No sale selected.', 'taxmod-sales'));
@@ -269,6 +270,50 @@ final class SalesPage
         };
 
         return array_filter(array_intersect_key($all, array_flip($wanted)), static fn ($a): bool => $a !== null);
+    }
+
+    /**
+     * VK11 (Ablauf-Test 23.12., «Rückweg an Zeile, Mehrfachaktion und Übersicht»): «Verkauft» is the first stage, so its way back
+     * is the sale's own — «Buchung zurücknehmen», else «Zuordnung lösen» — at the row, back to the stage page it was pressed on.
+     */
+    public function wayBack(Sale $sale, string $stage): string
+    {
+        $tab = $sale->state();
+
+        if ($tab === Sale::BOOKED) {
+            if (! $this->service->canBook()) {
+                return '';
+            }
+
+            return $this->cancelButton($sale, ['tab' => $tab, 'stage' => $stage]);
+        }
+
+        if (Sales::assignedOf([$sale], [$sale->id]) === []) {
+            return '';
+        }
+
+        /* translators: %s: the sale's number */
+        return $this->postButton(['do' => 'unassign_sale', 'sale' => $sale->id, 'tab' => $tab, 'stage' => $stage], __('Release assignment', 'taxmod-sales'),
+            sprintf(__('Remove the material of all unbooked items of sale %s again?', 'taxmod-sales'), $sale->number), 'editor-unlink');
+    }
+
+    /**
+     * «Buchung zurücknehmen» of one sale — a Storno, asking its own right (D-1693); grey with the reason without it.
+     *
+     * @param array<string, string|int> $fields where the act comes back to
+     */
+    private function cancelButton(Sale $sale, array $fields): string
+    {
+        /* translators: %s: the sale's number */
+        return $this->postButton(['do' => 'cancel', 'sale' => $sale->id] + $fields, __('Undo booking', 'taxmod-sales'),
+            sprintf(__('Undo the booking of sale %s? The goods issue is cancelled; stock recorded afterwards stays (D-1262).', 'taxmod-sales'), $sale->number), ListPage::ICON_UNDO, false,
+            current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? '' : __('Undo booking: you lack the right «Cancel sale».', 'taxmod-sales'));
+    }
+
+    /** VK11: the same ways back for the ticked sales of «Verkauft» and «Alle». @return array<string, mixed> */
+    public function wayBackBulk(): array
+    {
+        return array_intersect_key($this->bulkActions(), array_flip([self::BULK_CANCEL, self::BULK_UNASSIGN]));
     }
 
     /** The bulk action «Material zuordnen»: one material for the items without one in the ticked sales. */
@@ -509,9 +554,7 @@ final class SalesPage
                     : sprintf(__('Book sale %s? Every item leaves a stock lot; without stock it is refused.', 'taxmod-sales'), $sale->number), ListPage::ICON_STORE, true),
             // Nacht-Review 12.12., Nr. 13: without the right to cancel the way back is grey with the reason, not hidden.
             /* translators: %s: the sale's number */
-            Sale::BOOKED  => $this->postButton(['do' => 'cancel', 'sale' => $sale->id, 'tab' => $tab], __('Undo booking', 'taxmod-sales'),
-                sprintf(__('Undo the booking of sale %s? The goods issue is cancelled; stock recorded afterwards stays (D-1262).', 'taxmod-sales'), $sale->number), ListPage::ICON_UNDO, false,
-                current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? '' : __('Undo booking: you lack the right «Cancel sale».', 'taxmod-sales')),
+            Sale::BOOKED  => $this->cancelButton($sale, ['tab' => $tab]),
             default       => '',
         };
     }
