@@ -901,7 +901,51 @@ final class OfferService
         [$description, $project, $repository] = $this->origin($material);
 
         return OfferText::compose($this->blocks(), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
-            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods))));
+            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods)), $this->kindOf($material), $this->notSupplied($material)));
+    }
+
+    /**
+     * E14 (live 22.12., Angebot 140868 «Mega-Shield · 1.2», a bare board offered as «selbst aufgebaut»): a board built here
+     * names its revision as «Bestückte Revision», a bare board as «Leerplatine von»; anything else is bought.
+     */
+    private function kindOf(int $material): string
+    {
+        $s      = $this->roles();
+        $values = $this->valuesOf([$material])[$material] ?? [];
+
+        foreach ([OfferText::BUILT => 'assembled_revision', OfferText::BARE => 'bare_board_revision'] as $kind => $key) {
+            $field = $s->find('fields', $key);
+
+            if ($field !== null && (int) ($values[$field][0] ?? 0) > 0) {
+                return $kind;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * E24 (e2e): the positions the boards of this material are delivered without (D-1653, from the Fertigung) — the parts
+     * only, «JP1 (Jumper)», without the order the Fertigung names before them.
+     *
+     * @return list<string>
+     */
+    private function notSupplied(int $material): array
+    {
+        $answer = has_filter(SalesService::NOT_SUPPLIED) ? apply_filters(SalesService::NOT_SUPPLIED, null, ['materials' => [$material]]) : null;
+        $out    = [];
+
+        foreach (is_array($answer) ? (array) ($answer[$material] ?? []) : [] as $note) {
+            // «Auftrag …: Nicht im Lieferumfang: JP1 (Jumper), U1 (6502)» — the parts stand after the last «: ».
+            $parts = explode(': ', (string) $note);
+
+            // Split between the positions only — a name may hold a comma itself («C1 (100 nF, X7R)»).
+            foreach (preg_split('~(?<=\)), ~', (string) end($parts)) ?: [] as $part) {
+                $out[] = trim($part);
+            }
+        }
+
+        return array_values(array_unique(array_filter($out)));
     }
 
     // ── Shipping methods (Stefan 07.12.: rules preselect them, he ticks what he offers; the shipping module keeps them) ──
