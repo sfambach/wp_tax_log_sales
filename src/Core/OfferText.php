@@ -152,7 +152,7 @@ final class OfferText
         return [
             ['Einleitung', "**{titel}**\n\n{beschreibung}"],
             // E14 (live 22.12., Angebot 140868): a bare board is not built — its own line.
-            ['Zustand', "{?gebaut}Ich habe die Platine selbst aufgebaut, sie funktioniert.\n{?leerplatine}Leere Platine, unbestückt – die Bauteile sind nicht dabei."],
+            ['Zustand', "{?gebaut}Ich habe die Platine selbst aufgebaut, sie funktioniert.\n{?leerplatine}Leere Platine, unbestückt – die Bauteile sind nicht dabei. Ich habe die Platine selbst einmal für mich aufgebaut und getestet."],
             // E24: what the boards are delivered without is said.
             ['Lieferumfang', "**Lieferumfang:** 1 × {titel}.\n**Nicht im Lieferumfang:** {nicht_dabei}.\nIm Paket liegt ein Zettel mit QR-Code zur Bauanleitung."],
             ['Fundstelle', "**Wo finde ich mehr?** Das Projekt heißt «{projekt}».\nAuf GitHub heißt es «{github}».\nMeine Bauanleitung mit Bildern findest du mit der Suche nach «{projekt}» und «Stefan's WebBlog»."],
