@@ -135,7 +135,9 @@ final class RecordedPage
     public function bookedInNotice(): string
     {
         $user   = get_current_user_id();
-        $booked = $user === 0 ? [] : array_map('intval', (array) get_user_meta($user, self::BOOKED_IN, true));
+        // Load time 22.12. (Slot 4: 120–150 ms on every admin page): without the meta WordPress gives '', and (array) '' is [''] —
+        // [0] after intval, which asked for every recorded sale. Only real material ids count.
+        $booked = $user === 0 ? [] : array_values(array_filter(array_map('intval', (array) get_user_meta($user, self::BOOKED_IN, true))));
 
         if ($booked === []) {
             return '';
