@@ -177,7 +177,8 @@ check('… all in one act', (int) $GLOBALS['wpdb']->get_var('SELECT COUNT(DISTIN
 echo "\n== Meldung nach dem Zuweisen aus dem Hinweis ==\n";
 // e2e 20.12.: assigned from the question on a stock page, the stock page knew no «stock_assigned» — the sales' place says it.
 update_user_meta(get_current_user_id(), 'taxmod_sales_stock_assigned', 1);
-check('the page it returns to says the stock is assigned, in the sales\' place', (bool) preg_match('/<div id="taxmod-sales-booked-in" data-taxmod-morph><div class="notice notice-success inline">/', $page()));
+// Stefan 22.12. (G29): a success message is no inline bar; the message field beside the heading takes it.
+check('the page it returns to says the stock is assigned, in the sales\' place', (bool) preg_match('/<div id="taxmod-sales-booked-in" data-taxmod-morph><div class="notice notice-success">/', $page()));
 check('… once', ! str_contains($page(), 'notice-success'));
 
 echo $bad === 0 ? "\nall green\n" : "\n$bad failed\n";
