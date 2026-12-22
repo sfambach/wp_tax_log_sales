@@ -45,6 +45,20 @@ final class OfferTest extends TestCase
         ]));
     }
 
+    public function testBlockRowsKeepNameAndEmptyOnesInOrder(): void
+    {
+        $rows = Offers::blockRows(self::field(), [
+            5 => [10 => ['c'], 3 => ['Schluss']],
+            7 => [10 => ["a\nb"], 11 => ['10'], 3 => ['Einleitung']],
+            8 => [10 => ['  ']],
+        ], 3);
+
+        self::assertSame([7, 5, 8], array_column($rows, 'id'));
+        self::assertSame(['Einleitung', 'Schluss', ''], array_column($rows, 'name'));
+        self::assertSame("a\nb", $rows[0]['text']);
+        self::assertSame('10', $rows[0]['position']);
+    }
+
     public function testALineWithoutItsValueFallsAway(): void
     {
         $text = OfferText::compose(["**{titel}**\n\n{beschreibung}", "Projekt «{projekt}».\nAuf GitHub «{github}».", 'Fest'], ['titel' => 'Voltage Blaster', 'beschreibung' => '', 'projekt' => 'Voltage Blaster', 'github' => '']);

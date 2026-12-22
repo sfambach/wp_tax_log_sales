@@ -47,6 +47,8 @@ final class OffersPage
     private const ALL = 'all';
     /** D-1723: the materials «Bereit für den Shop» — ready stock, no offer yet. */
     private const READY = 'ready';
+    /** Stefan 22.12.: the list of the offer blocks, a view of this page («Angebotsbausteine bearbeiten» opened the whole tree). */
+    public const BLOCKS = 'bausteine';
 
     /** Why a channel cannot list now, '' when it can; read once per channel and page. @var array<string, string> */
     private array $notReady = [];
@@ -69,6 +71,10 @@ final class OffersPage
         if ($missing !== []) {
             return $page([['html' => '<div class="notice notice-warning inline"><p>' . esc_html__('The offers model is not installed yet. Missing:', 'taxmod-sales')
                 . ' <code>' . esc_html(implode(', ', $missing)) . '</code></p></div>']]);
+        }
+
+        if (sanitize_key((string) ($_GET['view'] ?? '')) === self::BLOCKS) {
+            return $this->blocksPage();
         }
 
         try {
@@ -288,11 +294,9 @@ final class OffersPage
             return '';
         }
 
-        // D-1666, Design-Crawl 09.12.: the blocks open on the logistics overview of their node (Gesamtbaum), never on the modeller's page.
-        $where = (string) apply_filters('taxmod_node_home', '', $this->service->blockNode(), 'taxmod-lager-modul');
-        $open  = $where === '' ? '' : \Taxmod\WordPress\Admin\Link::to($where, __('Edit offer blocks', 'taxmod-sales'));
-        $hint = '<p class="description">' . esc_html__('Placeholders:', 'taxmod-sales') . ' <code>' . esc_html(implode(' ', array_map(static fn (string $p): string => '{' . $p . '}', OfferText::PLACEHOLDERS))) . '</code>. '
-            . esc_html__('A line whose placeholder stays empty is dropped.', 'taxmod-sales') . '</p>';
+        // Stefan 22.12.: the blocks open on their own list in this module, not on the node in the whole tree (D-1666 kept: never the modeller).
+        $open = Link::to(self::url(['view' => self::BLOCKS]), __('Edit offer blocks', 'taxmod-sales'));
+        $hint = self::placeholderHint();
 
         if ($count > 0) {
             return '<p>' . esc_html(sprintf(_n('%d offer block', '%d offer blocks', $count, 'taxmod-sales'), $count)) . ($open === '' ? '' : ' · ' . $open) . '</p>' . $hint;
@@ -301,6 +305,52 @@ final class OffersPage
         return '<div class="notice notice-info inline"><p>' . esc_html__('No offer blocks yet. Create the agreed standard texts?', 'taxmod-sales') . ' '
             . $this->postButton(['do' => 'seed'], __('Create standard texts', 'taxmod-sales'), __('Create the standard texts as offer blocks?', 'taxmod-sales'), ListPage::ICON_NEW)
             . ' ' . $open . '</p></div>' . $hint;
+    }
+
+    private static function placeholderHint(): string
+    {
+        return '<p class="description">' . esc_html__('Placeholders:', 'taxmod-sales') . ' <code>' . esc_html(implode(' ', array_map(static fn (string $p): string => '{' . $p . '}', OfferText::PLACEHOLDERS))) . '</code>. '
+            . esc_html__('A line whose placeholder stays empty is dropped.', 'taxmod-sales') . '</p>';
+    }
+
+    /**
+     * Logistik › Angebote › Angebotsbausteine (Stefan 22.12.): every block in its order with name and text as the offer gets it
+     * (line by line); the name and the pencil open the record page of the logistics, where «Bearbeiten» changes it (D-1666).
+     */
+    private function blocksPage(): string
+    {
+        $screen = __('Offer blocks', 'taxmod-sales');
+        $back   = ListPage::button(__('Back to offers', 'taxmod-sales'), self::url([]), false, '', '', '', [], 'arrow-left-alt2');
+
+        try {
+            $node   = $this->service->blockNode();
+            $blocks = $this->service->blockRows();
+        } catch (SalesError $error) {
+            return Screen::list($screen, [['html' => $back . '<div class="notice notice-error inline"><p>' . esc_html(self::reason($error)) . '</p></div>']], '', Plugin::VERSION);
+        }
+
+        $rows = '';
+
+        foreach ($blocks as $block) {
+            $home = (string) apply_filters('taxmod_record_home', null, $block['id'], $node, $node);
+            $name = $block['name'] === '' ? '#' . $block['id'] : $block['name'];
+            $rows .= '<tr><th scope="row" class="check-column"></th>'
+                . '<td>' . esc_html($block['position']) . '</td>'
+                . '<td>' . ($home === '' ? esc_html($name) : Link::to($home, $name)) . '</td>'
+                . '<td>' . nl2br(esc_html($block['text']), false) . '</td>'
+                . '<td class="taxmod-acts">' . ($home === '' ? '' : ListPage::button(__('Edit', 'taxmod-sales'), $home, false, '', '', '', [], ListPage::ICON_EDIT)) . '</td></tr>';
+        }
+
+        if ($rows === '') {
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="5">' . esc_html__('No offer blocks yet. Create the agreed standard texts?', 'taxmod-sales') . ' '
+                . $this->postButton(['do' => 'seed'], __('Create standard texts', 'taxmod-sales'), __('Create the standard texts as offer blocks?', 'taxmod-sales'), ListPage::ICON_NEW) . '</td></tr>';
+        }
+
+        return Screen::list($screen, [['html' => $back . self::placeholderHint() . Bar::list('') . Table::list([
+            [__('Position', 'taxmod-sales'), ListPage::FIT],
+            [__('Name', 'taxmod-sales'), ListPage::FIT],
+            [__('Text', 'taxmod-sales')],
+        ], $rows, '', false, '6em')]], '', Plugin::VERSION, hint: __('The standard texts a new offer is filled from, in their order. A line whose placeholder stays empty is dropped from the offer; each block needs its line breaks for that.', 'taxmod-sales'));
     }
 
     private function channelNotice(): string
