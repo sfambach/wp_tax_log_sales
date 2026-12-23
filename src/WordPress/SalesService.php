@@ -184,6 +184,7 @@ final class SalesService
         $itemIds = array_merge([], ...array_map(static fn (Sale $sale): array => array_map(static fn (SoldItem $item): int => $item->id, $sale->items), $sales));
         $prices  = $offers->numbers($this->modelValuesOf($itemIds), [$s->field('item_price')]);
         $lots    = array_values(array_unique(array_filter(array_merge([], ...array_map(static fn (Sale $sale): array => array_map(static fn (SoldItem $item): ?int => $item->lot, $sale->items), $sales)))));
+        $packing = $this->canPack() ? $this->packingPrices($sales) : null;
         $costs   = $lots === [] ? [] : apply_filters(self::LOT_PRICES, null, ['lots' => $lots]);
         $costs   = is_array($costs) ? $costs : [];
         $out     = [];
@@ -201,7 +202,47 @@ final class SalesService
                 'count' => $item->count,
                 'price' => $prices[$item->id][$s->field('item_price')] ?? null,
                 'cost'  => $item->lot !== null && is_numeric($costs[$item->lot] ?? null) ? (float) $costs[$item->lot] : null,
-            ], $sale->items));
+            ], $sale->items), $packing === null ? null : array_map(static fn (PackingLine $line): array => [
+                'count' => $line->count,
+                'cost'  => $packing[$line->material] ?? null,
+            ], $sale->packing));
+        }
+
+        return $out;
+    }
+
+    /**
+     * N22b: the purchase price per piece of every packaging material these sales use — the lot the stock would take first
+     * (`taxmod_stock_lots_of`, free first, oldest first) priced by `taxmod_stock_lot_prices`. Two reads from the stock. A
+     * material without stock left has no price here; its sale then says «packaging missing».
+     *
+     * @param list<Sale> $sales
+     * @return array<int, float> material → € per piece
+     */
+    private function packingPrices(array $sales): array
+    {
+        $materials = array_values(array_unique(array_filter(array_merge([], ...array_map(static fn (Sale $sale): array => array_map(static fn (PackingLine $line): int => $line->material, $sale->packing), $sales)))));
+
+        if ($materials === []) {
+            return [];
+        }
+
+        $lotsOf = apply_filters(self::LOTS_OF, null, ['materials' => $materials]);
+        $first  = [];
+
+        foreach (is_array($lotsOf) ? $lotsOf : [] as $material => $lots) {
+            if (is_array($lots) && $lots !== []) {
+                $first[(int) $material] = (int) array_key_first($lots);
+            }
+        }
+
+        $prices = $first === [] ? [] : apply_filters(self::LOT_PRICES, null, ['lots' => array_values(array_unique($first))]);
+        $out    = [];
+
+        foreach ($first as $material => $lot) {
+            if (is_array($prices) && is_numeric($prices[$lot] ?? null)) {
+                $out[$material] = (float) $prices[$lot];
+            }
         }
 
         return $out;
