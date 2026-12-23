@@ -107,7 +107,8 @@ const { chromium } = require('playwright');
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
   let posted = null;
   await p.route('**/admin-post.php*', async r => { posted = r.request().postData() || ''; await r.fulfill({ status: 200, body: 'caught' }); });
-  await p.goto('file://' + page_);
+  await p.goto('file://' + page_, { waitUntil: 'domcontentloaded' }); // the site's dashicons may not be served
+  await p.waitForTimeout(300);
   const add = p.locator(`button[name=packing_do][value='add:${sid}']`);
   out.addInPanel = await add.evaluate(e => !!e.closest('.taxmod-dialog-panel'));
   await p.locator(`label[for=taxmod-sales-pack-dialog-${sid}]`).first().click();
