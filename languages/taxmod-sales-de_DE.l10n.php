@@ -6,6 +6,11 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Profit' => 'Gewinn',
+        'Revenue not known' => 'Erlös unbekannt',
+        'fees not recorded' => 'Gebühren nicht erfasst',
+        'purchase price not known' => 'Einstand unbekannt',
+        'Revenue %1$s − fees %2$s − postage %3$s − refund %4$s − purchase %5$s' => 'Erlös %1$s − Gebühren %2$s − Porto %3$s − Erstattung %4$s − Einstand %5$s',
         '%1$d sale to «%2$s».'                                                         => '%1$d Verkauf nach «%2$s».' . "\0" . '%1$d Verkäufe nach «%2$s».',
         '%1$d of %2$d done. Not done:'                                                   => '%1$d von %2$d erledigt. Nicht erledigt:',
         '%1$s (%2$s)'                                                                    => '%1$s (%2$s)',
