@@ -178,7 +178,7 @@ final class SalesPage
      */
     private function reportRow(int $id): array
     {
-        $number = class_exists(ObjectNumber::class) ? ObjectNumber::text(Plugin::SALE_KIND, $id) : '#' . $id;
+        $number = ObjectNumber::text(Plugin::SALE_KIND, $id);
 
         try {
             $sale = $this->service->sale($id);
@@ -614,10 +614,10 @@ final class SalesPage
         return self::number(Plugin::SALE_KIND, $sale->id) . ' ' . esc_html($sale->platform . ' ' . $sale->number);
     }
 
-    /** The object's number with its letter (D-1703); a modeller before that building block shows the bare number. */
+    /** The object's number with its letter (D-1703); MIN_MODELLER carries the building block (D-1422). */
     private static function number(string $kind, int $record): string
     {
-        return class_exists(ObjectNumber::class) ? ObjectNumber::link($kind, $record, '') : esc_html((string) $record);
+        return ObjectNumber::link($kind, $record, '');
     }
 
     /**
