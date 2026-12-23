@@ -243,6 +243,9 @@ final class Plugin
 
         // ⚠️ *Only where admin-post.php answers (D-1187, D-1244); the page itself is named only inside the handler (D-1254).*
         if (self::handlesAdminActions()) {
+            // Stage 1.5: the delivery note of a sale, printed from the browser — reads only.
+            add_action('admin_post_' . \TaxmodSales\WordPress\Admin\DeliveryNotePage::ACTION, static fn () => (new \TaxmodSales\WordPress\Admin\DeliveryNotePage())->handle());
+
             foreach (OffersPage::ACTIONS as $action) {
                 add_action('admin_post_' . $action, static fn () => (new OffersPage())->handle($action));
             }
