@@ -1,0 +1,16 @@
+/* Stage 1.5: the A4 delivery note, printed from the browser (fallback of the print service). */
+@page { size: A4; margin: 18mm 16mm; }
+body.taxmod-sales-note { font: 11pt/1.4 system-ui, sans-serif; color: #000; margin: 0 auto; max-width: 178mm; }
+.taxmod-sales-note-bar { margin: 1em 0; }
+.taxmod-sales-note-head { display: flex; justify-content: space-between; gap: 2em; margin-bottom: 2em; }
+.taxmod-sales-note-sender { font-size: 9pt; }
+.taxmod-sales-note h1 { font-size: 16pt; margin: 0 0 .5em; }
+.taxmod-sales-note table { width: 100%; border-collapse: collapse; margin: 1em 0 2em; }
+.taxmod-sales-note th, .taxmod-sales-note td { text-align: left; padding: .35em .5em; border-bottom: 1px solid #999; }
+.taxmod-sales-note td.taxmod-sales-note-count, .taxmod-sales-note th.taxmod-sales-note-count { width: 5em; text-align: right; }
+.taxmod-sales-note-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 2em; }
+.taxmod-sales-note-qr svg { width: 30mm; height: 30mm; }
+@media print { .taxmod-sales-note-bar { display: none; } }
+.taxmod-sales-note dl { display: grid; grid-template-columns: auto auto; gap: .2em 1em; margin: 0; }
+.taxmod-sales-note dt { font-weight: 600; }
+.taxmod-sales-note dd { margin: 0; }
