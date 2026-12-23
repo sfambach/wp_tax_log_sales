@@ -8,6 +8,7 @@ use Taxmod\WordPress\ModelDoor;
 use TaxmodSales\Core\BookingPlan;
 use TaxmodSales\Core\Instructions;
 use TaxmodSales\Core\PackingLine;
+use TaxmodSales\Core\Profit;
 use TaxmodSales\Core\Provision;
 use TaxmodSales\Core\Sale;
 use TaxmodSales\Core\Sales;
@@ -27,6 +28,8 @@ final class SalesService
 
     /** The stock module's bookings (wp_tax_stock): the lots of materials, a recorded lot, a goods issue for a sale. */
     public const LOTS_OF = 'taxmod_stock_lots_of';
+    /** N22a: the eBay module's fees by order id (read only). */
+    public const EBAY_FEES = 'taxmod_ebay_order_fees';
     public const BOOK_BACKFILL = 'taxmod_stock_book_backfill';
     /** Stefan 20.12.2026: sales from this day on are booked only from stock; older ones may still be recorded (D-1260). */
     public const RECORD_UNTIL = '2026-12-20';
@@ -34,6 +37,8 @@ final class SalesService
     public const RECORDED_LOTS   = 'taxmod_stock_recorded_lots';
     public const REBOOK_RECORDED = 'taxmod_stock_rebook_recorded';
     public const BOOK_SALE = 'taxmod_stock_book_sale';
+    /** D-1728: the purchase price per piece of lots, for the profit of a sale (N22). */
+    public const LOT_PRICES = 'taxmod_stock_lot_prices';
     public const CANCEL_SALE = 'taxmod_stock_cancel_sale';
 
     /** D-1528 (Etappe 2): where things lie free, the pick into a box and its taking back, the places of a function. */
@@ -146,6 +151,154 @@ final class SalesService
         set_transient(self::STAGE_COUNTS, Stage::counts($this->sales), DAY_IN_SECONDS);
 
         return $this->sales;
+    }
+
+    /** N22: whether the model names a sale's money (all profit roles set). */
+    public function canShowProfit(): bool
+    {
+        foreach (Sales::PROFIT_ROLES['fields'] as $key) {
+            if ($this->roles()->find('fields', $key) === null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * N22 (2.0, provisional): the profit of these sales — their money parts and their items' prices in one read each, the purchase
+     * price of the lots they left from the stock module (D-1728). A fixed number of reads, whatever the number of sales (CD-7).
+     *
+     * @param list<Sale> $sales
+     * @return array<int, Profit> sale id → its profit; empty while the model lacks a role
+     */
+    public function profitsOf(array $sales): array
+    {
+        if ($sales === [] || ! $this->canShowProfit()) {
+            return [];
+        }
+
+        $s       = $this->roles();
+        $keys    = array_values(array_diff(Sales::PROFIT_ROLES['fields'], ['item_price']));
+        $fields  = array_map(static fn (string $key): int => $s->field($key), $keys);
+        $offers  = new OfferService();
+        $money   = $offers->numbers($this->modelValuesOf(array_map(static fn (Sale $sale): int => $sale->id, $sales)), $fields);
+        $itemIds = array_merge([], ...array_map(static fn (Sale $sale): array => array_map(static fn (SoldItem $item): int => $item->id, $sale->items), $sales));
+        $prices  = $offers->numbers($this->modelValuesOf($itemIds), [$s->field('item_price')]);
+        $lots    = array_values(array_unique(array_filter(array_merge([], ...array_map(static fn (Sale $sale): array => array_map(static fn (SoldItem $item): ?int => $item->lot, $sale->items), $sales)))));
+        $packing = $this->canPack() ? $this->packingPrices($sales) : null;
+        $costs   = $lots === [] ? [] : apply_filters(self::LOT_PRICES, null, ['lots' => $lots]);
+        $costs   = is_array($costs) ? $costs : [];
+        $out     = [];
+
+        foreach ($sales as $sale) {
+            $amounts = [];
+
+            foreach ($keys as $i => $key) {
+                if (isset($money[$sale->id][$fields[$i]])) {
+                    $amounts[$key] = $money[$sale->id][$fields[$i]];
+                }
+            }
+
+            $out[$sale->id] = Profit::of($amounts, array_map(static fn (SoldItem $item): array => [
+                'count' => $item->count,
+                'price' => $prices[$item->id][$s->field('item_price')] ?? null,
+                'cost'  => $item->lot !== null && is_numeric($costs[$item->lot] ?? null) ? (float) $costs[$item->lot] : null,
+            ], $sale->items), $packing === null ? null : array_map(static fn (PackingLine $line): array => [
+                'count' => $line->count,
+                'cost'  => $packing[$line->material] ?? null,
+            ], $sale->packing));
+        }
+
+        return $out;
+    }
+
+    /**
+     * N22b: the purchase price per piece of every packaging material these sales use — the lot the stock would take first
+     * (`taxmod_stock_lots_of`, free first, oldest first) priced by `taxmod_stock_lot_prices`. Two reads from the stock. A
+     * material without stock left has no price here; its sale then says «packaging missing».
+     *
+     * @param list<Sale> $sales
+     * @return array<int, float> material → € per piece
+     */
+    private function packingPrices(array $sales): array
+    {
+        $materials = array_values(array_unique(array_filter(array_merge([], ...array_map(static fn (Sale $sale): array => array_map(static fn (PackingLine $line): int => $line->material, $sale->packing), $sales)))));
+
+        if ($materials === []) {
+            return [];
+        }
+
+        $lotsOf = apply_filters(self::LOTS_OF, null, ['materials' => $materials]);
+        $first  = [];
+
+        foreach (is_array($lotsOf) ? $lotsOf : [] as $material => $lots) {
+            if (is_array($lots) && $lots !== []) {
+                $first[(int) $material] = (int) array_key_first($lots);
+            }
+        }
+
+        $prices = $first === [] ? [] : apply_filters(self::LOT_PRICES, null, ['lots' => array_values(array_unique($first))]);
+        $out    = [];
+
+        foreach ($first as $material => $lot) {
+            if (is_array($prices) && is_numeric($prices[$lot] ?? null)) {
+                $out[$material] = (float) $prices[$lot];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * N22a (2.0, provisional): fills «Gebühren» of the sales that hold none from what eBay charged for their order (the external
+     * number). dry_run: only the list. A sale that has a fee keeps it; a sale eBay does not know stays empty. One act, one undo.
+     *
+     * @return array{asked: int, filled: list<array{sale: int, number: string, fee: float}>, written: bool}|\WP_Error
+     */
+    public function feesFromEbay(bool $dryRun): array|\WP_Error
+    {
+        if (! $this->canShowProfit() || ! has_filter(self::EBAY_FEES)) {
+            return new \WP_Error('taxmod_sales_no_fees', 'The sale\'s money roles or the eBay module (taxmod_ebay_order_fees) are not there.');
+        }
+
+        $s      = $this->roles();
+        $field  = $s->field('sale_fees');
+        $sales  = $this->sales();
+        $offers = new OfferService();
+        $known  = $offers->numbers($this->modelValuesOf(array_map(static fn (Sale $sale): int => $sale->id, $sales)), [$field]);
+        $open   = [];
+
+        foreach ($sales as $sale) {
+            if (! isset($known[$sale->id][$field]) && trim($sale->number) !== '') {
+                $open[trim($sale->number)] = $sale->id;
+            }
+        }
+
+        $fees = $open === [] ? [] : apply_filters(self::EBAY_FEES, null, ['orders' => array_keys($open)]);
+
+        if ($fees instanceof \WP_Error) {
+            return $fees;
+        }
+
+        $filled = [];
+
+        foreach (is_array($fees) ? $fees : [] as $number => $fee) {
+            if (isset($open[(string) $number]) && is_numeric($fee)) {
+                $filled[] = ['sale' => $open[(string) $number], 'number' => (string) $number, 'fee' => round((float) $fee, 2)];
+            }
+        }
+
+        if (! $dryRun && $filled !== []) {
+            ModelDoor::inAct(static function () use ($filled, $field, $offers): void {
+                foreach ($filled as $row) {
+                    $offers->putNumber($row['sale'], $field, $row['fee'], 'currency_default');
+                }
+            });
+            $this->sales = null;
+        }
+
+        return ['asked' => count($open), 'filled' => $filled, 'written' => ! $dryRun && $filled !== []];
     }
 
     /** D-1690: whether the model names where a sold item's instructions live (revision, board, project, posts). */
@@ -660,6 +813,87 @@ final class SalesService
         }
 
         throw SalesError::noSuchSale($id);
+    }
+
+    /** Stage 1.5 «Verkauf von Hand»: the platform of a sale entered by hand — one of the channels without an interface. */
+    public const MANUAL_PREFIX = 'H-';
+
+    /** Stage 1.5: the material control of a sale entered by hand, posted as `manual_material[<relation>]`. */
+    public function manualMaterialControl(string $formId): string
+    {
+        $s = $this->roles();
+
+        return $this->modelControls($s->node('sold_item'), [$s->field('item_material')], 'manual_material', $formId, 0)[$s->field('item_material')] ?? '';
+    }
+
+    /**
+     * Stage 1.5 «Verkauf von Hand» (provisional, Kunde = Text until the contact field is in the model): one sale with one item,
+     * on a channel without an interface, in one write — it then runs through Verkauft → Zuordnen → Buchen as every sale.
+     * Way back while not booked: {@see removeManual()}.
+     *
+     * @param array<int|string, mixed> $material `$_POST['manual_material']`
+     * @return int the new sale
+     */
+    public function createManual(string $platform, string $buyer, string $date, string $article, float $count, array $material): int
+    {
+        $s        = $this->roles();
+        $platform = trim($platform);
+        $article  = trim($article);
+
+        if ($platform === '' || $article === '' || $count <= 0.0 || preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            throw SalesError::manualIncomplete();
+        }
+
+        $relation = $s->field('item_material');
+        $typed    = $this->modelTyped($s->node('sold_item'), $material)[$relation] ?? '';
+        $number   = self::MANUAL_PREFIX . gmdate('ymdHis');
+        $item     = [(string) $s->field('label') => $article, (string) $s->field('item_count') => (string) $count] + ($typed === '' ? [] : [(string) $relation => $typed]);
+        $own      = $this->modelAsk(fn (): array => ModelDoor::shared()->fields($s->node('sale')));
+        $sale     = (isset($own[$s->field('label')]) ? [(string) $s->field('label') => $platform . ' ' . $number] : []) + [
+            (string) $s->field('sale_number')   => $number,
+            (string) $s->field('sale_platform') => $platform,
+            (string) $s->field('sale_buyer')    => trim($buyer),
+            (string) $s->field('sale_date')     => $date,
+        ] + ($this->canStage() ? [(string) $s->field('sale_stage') => (string) $s->value(Stage::SOLD)] : []);
+
+        if ($this->holdsParts($s->node('sale'), $s->field('sale_items'))) {
+            $answer = $this->modelWrite([
+                ['op' => 'create_record', 'ref' => 'sale', 'node' => (string) $s->node('sale')],
+                ['op' => 'set_values', 'record' => '@sale', 'values' => $sale + [(string) $s->field('sale_items') => ['neu0' => $item]]],
+            ]);
+        } else {
+            $answer = $this->modelWrite([
+                ['op' => 'create_record', 'ref' => 'item', 'node' => (string) $s->node('sold_item')],
+                ['op' => 'set_values', 'record' => '@item', 'values' => $item],
+                ['op' => 'create_record', 'ref' => 'sale', 'node' => (string) $s->node('sale')],
+                ['op' => 'set_values', 'record' => '@sale', 'values' => $sale + [(string) $s->field('sale_items') => ['@item']]],
+            ]);
+        }
+
+        $this->sales = null;
+
+        return (int) ($answer['refs']['sale'] ?? 0);
+    }
+
+    /** Whether a sale was entered by hand (its number from {@see createManual()}). */
+    public static function isManual(Sale $sale): bool
+    {
+        return str_starts_with($sale->number, self::MANUAL_PREFIX) && strtolower($sale->platform) !== Sales::EBAY;
+    }
+
+    /** Stage 1.5: the way back of «Verkauf von Hand» — the sale and its items removed while nothing of it is booked. */
+    public function removeManual(int $saleId): void
+    {
+        $sale = $this->sale($saleId);
+
+        if (! self::isManual($sale) || $sale->state() === Sale::BOOKED) {
+            throw SalesError::notRemovable($sale->number);
+        }
+
+        $changes   = array_map(static fn (SoldItem $item): array => ['op' => 'remove_record', 'record' => (string) $item->id], $sale->items);
+        $changes[] = ['op' => 'remove_record', 'record' => (string) $sale->id];
+        $this->modelWrite($changes);
+        $this->sales = null;
     }
 
     /** The modeller's control for an item's material (D-1250), posted as `material[<relation>]`. */

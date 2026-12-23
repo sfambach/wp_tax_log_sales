@@ -22,6 +22,18 @@ final class SalesError extends \RuntimeException
         return new self('stock', $message, $message);
     }
 
+    /** Stage 1.5: «Verkauf von Hand» without channel, article, count or date. */
+    public static function manualIncomplete(): self
+    {
+        return new self('manual_incomplete', '', 'A sale by hand needs a channel, the article, a count above 0 and the date.');
+    }
+
+    /** Stage 1.5: only a sale entered by hand and not booked is removed. */
+    public static function notRemovable(string $sale): self
+    {
+        return new self('not_removable', $sale, 'Sale ' . $sale . ' was not entered by hand or is booked; it is not removed.');
+    }
+
     public static function noSuchSale(int $sale): self
     {
         return new self('no_such_sale', (string) $sale, 'There is no sale ' . $sale . '.');
