@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Fill sale fees from eBay' => 'Verkaufsgebühren aus eBay nachfüllen',
         'Profit' => 'Gewinn',
         'packaging missing' => 'Verpackung fehlt',
         'Revenue %1$s − fees %2$s − postage %3$s − refund %4$s − purchase %5$s − packaging %6$s' => 'Erlös %1$s − Gebühren %2$s − Porto %3$s − Erstattung %4$s − Einstand %5$s − Verpackung %6$s',

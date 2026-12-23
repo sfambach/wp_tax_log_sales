@@ -28,6 +28,8 @@ final class SalesService
 
     /** The stock module's bookings (wp_tax_stock): the lots of materials, a recorded lot, a goods issue for a sale. */
     public const LOTS_OF = 'taxmod_stock_lots_of';
+    /** N22a: the eBay module's fees by order id (read only). */
+    public const EBAY_FEES = 'taxmod_ebay_order_fees';
     public const BOOK_BACKFILL = 'taxmod_stock_book_backfill';
     /** Stefan 20.12.2026: sales from this day on are booked only from stock; older ones may still be recorded (D-1260). */
     public const RECORD_UNTIL = '2026-12-20';
@@ -246,6 +248,57 @@ final class SalesService
         }
 
         return $out;
+    }
+
+    /**
+     * N22a (2.0, provisional): fills «Gebühren» of the sales that hold none from what eBay charged for their order (the external
+     * number). dry_run: only the list. A sale that has a fee keeps it; a sale eBay does not know stays empty. One act, one undo.
+     *
+     * @return array{asked: int, filled: list<array{sale: int, number: string, fee: float}>, written: bool}|\WP_Error
+     */
+    public function feesFromEbay(bool $dryRun): array|\WP_Error
+    {
+        if (! $this->canShowProfit() || ! has_filter(self::EBAY_FEES)) {
+            return new \WP_Error('taxmod_sales_no_fees', 'The sale\'s money roles or the eBay module (taxmod_ebay_order_fees) are not there.');
+        }
+
+        $s      = $this->roles();
+        $field  = $s->field('sale_fees');
+        $sales  = $this->sales();
+        $offers = new OfferService();
+        $known  = $offers->numbers($this->modelValuesOf(array_map(static fn (Sale $sale): int => $sale->id, $sales)), [$field]);
+        $open   = [];
+
+        foreach ($sales as $sale) {
+            if (! isset($known[$sale->id][$field]) && trim($sale->number) !== '') {
+                $open[trim($sale->number)] = $sale->id;
+            }
+        }
+
+        $fees = $open === [] ? [] : apply_filters(self::EBAY_FEES, null, ['orders' => array_keys($open)]);
+
+        if ($fees instanceof \WP_Error) {
+            return $fees;
+        }
+
+        $filled = [];
+
+        foreach (is_array($fees) ? $fees : [] as $number => $fee) {
+            if (isset($open[(string) $number]) && is_numeric($fee)) {
+                $filled[] = ['sale' => $open[(string) $number], 'number' => (string) $number, 'fee' => round((float) $fee, 2)];
+            }
+        }
+
+        if (! $dryRun && $filled !== []) {
+            ModelDoor::inAct(static function () use ($filled, $field, $offers): void {
+                foreach ($filled as $row) {
+                    $offers->putNumber($row['sale'], $field, $row['fee'], 'currency_default');
+                }
+            });
+            $this->sales = null;
+        }
+
+        return ['asked' => count($open), 'filled' => $filled, 'written' => ! $dryRun && $filled !== []];
     }
 
     /** D-1690: whether the model names where a sold item's instructions live (revision, board, project, posts). */
