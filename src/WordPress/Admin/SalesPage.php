@@ -29,12 +29,14 @@ final class SalesPage
     public const ACTION = 'taxmod_sales';
     public const BULK_BOOK = 'taxmod_sales_bulk_book';
     public const BULK_ASSIGN = 'taxmod_sales_bulk_assign';
+    /** Stage 1.5 «Verkauf von Hand». */
+    public const MANUAL = 'taxmod_sales_manual';
     /** D-1611: the way back of «Zuordnen» and «Buchen» as bulk actions too. */
     public const BULK_UNASSIGN = 'taxmod_sales_bulk_unassign';
     public const BULK_CANCEL = 'taxmod_sales_bulk_cancel';
 
     /** @var list<string> the admin-post actions this page answers */
-    public const ACTIONS = [self::ACTION, self::BULK_BOOK, self::BULK_ASSIGN, self::BULK_UNASSIGN, self::BULK_CANCEL];
+    public const ACTIONS = [self::ACTION, self::BULK_BOOK, self::BULK_ASSIGN, self::BULK_UNASSIGN, self::BULK_CANCEL, self::MANUAL];
 
     private const NONCE = 'taxmod_sales';
     private const FORM = 'taxmod-sales-bulk';
@@ -122,6 +124,15 @@ final class SalesPage
                 return self::back(['tab' => $tab, 'msg' => 'cancelled', 'n' => $done['ok'], 'err' => $done['err'], 'why' => $done['why']]);
             }
 
+            if ($action === self::MANUAL) {
+                $in = is_array($_POST['manual'] ?? null) ? wp_unslash($_POST['manual']) : [];
+                $this->service->createManual(sanitize_text_field((string) ($in['platform'] ?? '')), sanitize_text_field((string) ($in['buyer'] ?? '')),
+                    sanitize_text_field((string) ($in['date'] ?? '')), sanitize_text_field((string) ($in['article'] ?? '')),
+                    (float) str_replace(',', '.', (string) ($in['count'] ?? '0')), is_array($_POST['manual_material'] ?? null) ? wp_unslash($_POST['manual_material']) : []);
+
+                return self::back(['tab' => Sale::TO_ASSIGN, 'msg' => 'manual']);
+            }
+
             if ($action === self::BULK_ASSIGN) {
                 return self::back(['tab' => $tab, 'msg' => 'assigned', 'n' => $this->bulkAssign()]);
             }
@@ -136,6 +147,7 @@ final class SalesPage
                 )]),
                 'book'     => self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $this->booked(absint($_POST['sale'] ?? 0))]),
                 'unassign' => $this->done(fn () => $this->service->unassign(absint($_POST['item'] ?? 0)), $tab, 'unassigned'),
+                'remove_manual' => $this->done(fn () => $this->service->removeManual(absint($_POST['sale'] ?? 0)), $tab, 'removed'),
                 'unassign_sale' => self::back(['tab' => $tab, 'msg' => 'unassigned', 'n' => $this->unassigned([absint($_POST['sale'] ?? 0)])]),
                 // D-1693: taking a booking back is a Storno and asks its own right, the one its button is drawn with.
                 'cancel'   => ! current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? ListPage::fail(__('No permission.', 'taxmod-sales')) : $this->done(fn () => $this->service->cancel(absint($_POST['sale'] ?? 0), wp_get_current_user()->display_name), $tab, 'cancelled'),
@@ -242,6 +254,9 @@ final class SalesPage
     {
         return match ($error->reason) {
             /* translators: %s: the state the sale is in */
+            'manual_incomplete'   => __('A sale by hand needs a channel, the article, a count above 0 and the date.', 'taxmod-sales'),
+            /* translators: %s: the sale's number */
+            'not_removable'       => sprintf(__('Sale %s was not entered by hand or is booked; it is not removed.', 'taxmod-sales'), $error->detail),
             'sale_state'          => sprintf(__('Not possible in status «%s».', 'taxmod-sales'), self::stateNames()[$error->detail] ?? $error->detail),
             /* translators: %s: the sale's record number */
             'no_such_sale'        => sprintf(__('Sale %s does not exist.', 'taxmod-sales'), $error->detail),
@@ -389,7 +404,7 @@ final class SalesPage
         $bulk  = $this->bulkActions($tab);
         // The hidden field stands before the bar: list-head.js finds the bar only right above the table (one row).
         $html  = self::message() . '<input type="hidden" name="tab" value="' . esc_attr($tab) . '" form="' . esc_attr(self::FORM) . '">'
-            . Bar::bulk(self::FORM, self::NONCE, $bulk, $count, '', true, $tab === Sale::BOOKED ? [] : $this->bulkAssignDialog());
+            . Bar::bulk(self::FORM, self::NONCE, $bulk, $count, '', true, ($tab === Sale::BOOKED ? [] : $this->bulkAssignDialog()) + $this->manualDialog());
         $rows  = '';
         $names = self::stateNames();
 
@@ -421,9 +436,13 @@ final class SalesPage
             // His report 2026-11-17 «lädt ewigkeiten … und passiert nichts»: every item without a material drew the modeller's
             // material choice with all materials, for every sale on the page. The details come when the row opens (D-1147).
             // Nacht-Review 12.12., Nr. 12: the step on first (blue, D-1683), its way back after it — as in the Wareneingang.
+<<<<<<< HEAD
             ], $this->bookButton($sale, $tab) . $this->unassignButton($sale, $tab)
                 // Stage 1.5: the A4 delivery note with the insert text and QR code, in a tab of its own.
                 . ' ' . ListPage::iconLink('media-document', __('Delivery note (A4, print)', 'taxmod-sales'), DeliveryNotePage::url($sale->id), ['target' => '_blank']), ListPage::lazyDetails(self::DETAILS, ['sale' => (string) $sale->id, 'tab' => $tab]));
+=======
+            ], $this->bookButton($sale, $tab) . $this->unassignButton($sale, $tab) . $this->removeButton($sale, $tab), ListPage::lazyDetails(self::DETAILS, ['sale' => (string) $sale->id, 'tab' => $tab]));
+>>>>>>> origin/claude/stage-1-5-manual-sale
         }
 
         if ($rows === '') {
@@ -548,6 +567,52 @@ final class SalesPage
             $body, 'action', self::BULK_ASSIGN, __('Assign', 'taxmod-sales'), self::FORM)]];
     }
 
+    /**
+     * Stage 1.5 «Verkauf von Hand» (provisional: buyer as text until the contact field is in the model): one sale with one item on
+     * a channel without an interface (named under Angebote › Vorgaben). Then as every sale: assign, book.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function manualDialog(): array
+    {
+        $channels = \TaxmodSales\WordPress\Channel\Channels::manualNames();
+
+        if ($channels === []) {
+            return [];
+        }
+
+        $switch  = self::FORM . '-manual';
+        $label   = __('Sale by hand …', 'taxmod-sales');
+        $options = '';
+
+        foreach ($channels as $name) {
+            $options .= '<option value="' . esc_attr($name) . '">' . esc_html($name) . '</option>';
+        }
+
+        $field = static fn (string $text, string $control): string => '<p><label>' . esc_html($text) . '<br>' . $control . '</label></p>';
+        $body  = $field(__('Channel', 'taxmod-sales'), '<select name="manual[platform]" form="' . esc_attr(self::FORM) . '">' . $options . '</select>')
+            . $field(__('Buyer', 'taxmod-sales'), ListPage::field(InputKind::Line, 'manual[buyer]', '', ['form' => self::FORM]))
+            . $field(__('Sold on', 'taxmod-sales'), '<input type="date" name="manual[date]" value="' . esc_attr(wp_date('Y-m-d')) . '" form="' . esc_attr(self::FORM) . '">')
+            . $field(__('Item (as sold)', 'taxmod-sales'), ListPage::field(InputKind::Line, 'manual[article]', '', ['form' => self::FORM]))
+            . $field(__('Count', 'taxmod-sales'), ListPage::field(InputKind::Line, 'manual[count]', '1', ['size' => 6, 'form' => self::FORM]))
+            . '<div>' . esc_html__('Material', 'taxmod-sales') . $this->service->manualMaterialControl(self::FORM) . '</div>'
+            . '<p class="description">' . esc_html__('One sale with one item. It then runs as every sale: assign material, book. Way back: «Remove» at the row while not booked.', 'taxmod-sales') . '</p>';
+
+        return [$switch => [$label, ListPage::dialogAction($switch, $label, __('Sale by hand', 'taxmod-sales'), $body, 'action', self::MANUAL, __('Create', 'taxmod-sales'), self::FORM)]];
+    }
+
+    /** Stage 1.5: the row's way back of «Verkauf von Hand» — the sale removed while not booked. */
+    private function removeButton(Sale $sale, string $tab): string
+    {
+        if (! SalesService::isManual($sale) || $sale->state() === Sale::BOOKED) {
+            return '';
+        }
+
+        /* translators: %s: the sale's number */
+        return $this->postButton(['do' => 'remove_manual', 'sale' => $sale->id, 'tab' => $tab], __('Remove', 'taxmod-sales'),
+            sprintf(__('Remove sale %s entered by hand?', 'taxmod-sales'), $sale->number), 'trash');
+    }
+
     /** D-1611: the row's way back of «Zuordnen» — every item with a material and not booked forgets it. */
     private function unassignButton(Sale $sale, string $tab): string
     {
@@ -660,6 +725,8 @@ final class SalesPage
             /* translators: %d: number of sales */
             'cancelled'  => '<div class="notice notice-success"><p>' . esc_html($n === 0 ? __('Booking undone.', 'taxmod-sales') : sprintf(_n('Booking of %d sale undone.', 'Booking of %d sales undone.', $n, 'taxmod-sales'), $n)) . '</p></div>',
             'booked'   => '<div class="notice notice-success"><p>' . esc_html(sprintf(_n('%d sale booked.', '%d sales booked.', $n, 'taxmod-sales'), $n)) . '</p></div>',
+            'manual'   => '<div class="notice notice-success"><p>' . esc_html__('Sale by hand created; assign the material and book it.', 'taxmod-sales') . '</p></div>',
+            'removed'  => '<div class="notice notice-success"><p>' . esc_html__('Sale removed.', 'taxmod-sales') . '</p></div>',
             'stock_assigned' => RecordedPage::message(),
             default    => '',
         };
