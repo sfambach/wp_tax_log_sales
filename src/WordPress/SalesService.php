@@ -662,6 +662,87 @@ final class SalesService
         throw SalesError::noSuchSale($id);
     }
 
+    /** Stage 1.5 «Verkauf von Hand»: the platform of a sale entered by hand — one of the channels without an interface. */
+    public const MANUAL_PREFIX = 'H-';
+
+    /** Stage 1.5: the material control of a sale entered by hand, posted as `manual_material[<relation>]`. */
+    public function manualMaterialControl(string $formId): string
+    {
+        $s = $this->roles();
+
+        return $this->modelControls($s->node('sold_item'), [$s->field('item_material')], 'manual_material', $formId, 0)[$s->field('item_material')] ?? '';
+    }
+
+    /**
+     * Stage 1.5 «Verkauf von Hand» (provisional, Kunde = Text until the contact field is in the model): one sale with one item,
+     * on a channel without an interface, in one write — it then runs through Verkauft → Zuordnen → Buchen as every sale.
+     * Way back while not booked: {@see removeManual()}.
+     *
+     * @param array<int|string, mixed> $material `$_POST['manual_material']`
+     * @return int the new sale
+     */
+    public function createManual(string $platform, string $buyer, string $date, string $article, float $count, array $material): int
+    {
+        $s        = $this->roles();
+        $platform = trim($platform);
+        $article  = trim($article);
+
+        if ($platform === '' || $article === '' || $count <= 0.0 || preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            throw SalesError::manualIncomplete();
+        }
+
+        $relation = $s->field('item_material');
+        $typed    = $this->modelTyped($s->node('sold_item'), $material)[$relation] ?? '';
+        $number   = self::MANUAL_PREFIX . gmdate('ymdHis');
+        $item     = [(string) $s->field('label') => $article, (string) $s->field('item_count') => (string) $count] + ($typed === '' ? [] : [(string) $relation => $typed]);
+        $own      = $this->modelAsk(fn (): array => ModelDoor::shared()->fields($s->node('sale')));
+        $sale     = (isset($own[$s->field('label')]) ? [(string) $s->field('label') => $platform . ' ' . $number] : []) + [
+            (string) $s->field('sale_number')   => $number,
+            (string) $s->field('sale_platform') => $platform,
+            (string) $s->field('sale_buyer')    => trim($buyer),
+            (string) $s->field('sale_date')     => $date,
+        ] + ($this->canStage() ? [(string) $s->field('sale_stage') => (string) $s->value(Stage::SOLD)] : []);
+
+        if ($this->holdsParts($s->node('sale'), $s->field('sale_items'))) {
+            $answer = $this->modelWrite([
+                ['op' => 'create_record', 'ref' => 'sale', 'node' => (string) $s->node('sale')],
+                ['op' => 'set_values', 'record' => '@sale', 'values' => $sale + [(string) $s->field('sale_items') => ['neu0' => $item]]],
+            ]);
+        } else {
+            $answer = $this->modelWrite([
+                ['op' => 'create_record', 'ref' => 'item', 'node' => (string) $s->node('sold_item')],
+                ['op' => 'set_values', 'record' => '@item', 'values' => $item],
+                ['op' => 'create_record', 'ref' => 'sale', 'node' => (string) $s->node('sale')],
+                ['op' => 'set_values', 'record' => '@sale', 'values' => $sale + [(string) $s->field('sale_items') => ['@item']]],
+            ]);
+        }
+
+        $this->sales = null;
+
+        return (int) ($answer['refs']['sale'] ?? 0);
+    }
+
+    /** Whether a sale was entered by hand (its number from {@see createManual()}). */
+    public static function isManual(Sale $sale): bool
+    {
+        return str_starts_with($sale->number, self::MANUAL_PREFIX) && strtolower($sale->platform) !== Sales::EBAY;
+    }
+
+    /** Stage 1.5: the way back of «Verkauf von Hand» — the sale and its items removed while nothing of it is booked. */
+    public function removeManual(int $saleId): void
+    {
+        $sale = $this->sale($saleId);
+
+        if (! self::isManual($sale) || $sale->state() === Sale::BOOKED) {
+            throw SalesError::notRemovable($sale->number);
+        }
+
+        $changes   = array_map(static fn (SoldItem $item): array => ['op' => 'remove_record', 'record' => (string) $item->id], $sale->items);
+        $changes[] = ['op' => 'remove_record', 'record' => (string) $sale->id];
+        $this->modelWrite($changes);
+        $this->sales = null;
+    }
+
     /** The modeller's control for an item's material (D-1250), posted as `material[<relation>]`. */
     public function materialControl(int $item, string $formId): string
     {
