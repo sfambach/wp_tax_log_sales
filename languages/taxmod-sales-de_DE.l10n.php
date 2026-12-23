@@ -195,6 +195,7 @@ return [
         'Sale %s'                                                                        => 'Verkauf %s',
         'Sale %s does not exist.'                                                        => 'Den Verkauf %s gibt es nicht.',
         'Sale %s has different items without material – please assign them one by one.' => 'Verkauf %s hat verschiedene Artikel ohne Material – bitte einzeln zuordnen.',
+        'Not saved: the data model refused the change, nothing was written. The details are in the error log; please report it.' => 'Nicht gespeichert: Das Datenmodell hat die Änderung abgelehnt, es wurde nichts geschrieben. Die Einzelheiten stehen im Fehlerprotokoll; bitte melden.',
         'Sale %s is not in «Pack».'                                                     => 'Verkauf %s steht nicht in «Packen».',
         'Sale %s is already booked out, so no packaging can be added. Undo its booking in the sales list first, then pack.' => 'Verkauf %s ist schon abgebucht, darum kann keine Verpackung dazukommen. Erst in der Verkaufsliste «Buchung zurücknehmen», dann packen.',
         'Sales'                                                                          => 'Verkäufe',

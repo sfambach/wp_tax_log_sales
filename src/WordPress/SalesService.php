@@ -444,7 +444,16 @@ final class SalesService
         $sale = $this->packable($saleId);
         $kept = array_values(array_filter(array_map(static fn (PackingLine $l): int => $l->id, $sale->packing), static fn (int $id): bool => $id !== $line));
 
-        $this->modelWrite([['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $s->field('sale_packing') => array_map('strval', $kept)]]]);
+        $field = $s->field('sale_packing');
+
+        if (! in_array($line, array_map(static fn (PackingLine $l): int => $l->id, $sale->packing), true)) {
+            return;
+        }
+
+        // Ablauf-Test VK06: a line held as a part goes as a part — dropped by the sale's own save, one act, one undo (D-1642).
+        $this->modelWrite([['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $field => $this->holdsParts($s->node('sale'), $field)
+            ? [(string) $line => ['_drop' => '1']]
+            : array_map('strval', $kept)]]]);
         $this->sales = null;
     }
 
@@ -474,6 +483,25 @@ final class SalesService
     private function writePacking(Sale $sale, array $rows): array
     {
         $s       = $this->roles();
+        $field   = $s->field('sale_packing');
+
+        // Ablauf-Test VK06 (Slot 4, 23.12.): on the site «Verpackung» holds its lines as parts of the sale (composition). Parts are
+        // written as {key: {inner field: value}} on the sale — a key that is no part id makes a new one; a list of record ids there
+        // was refused («holds parts …») and nothing was packed. A model holding them by reference keeps the old way.
+        if ($this->holdsParts($s->node('sale'), $field)) {
+            $before = $this->packingIdsOf($sale->id, $field);
+            $parts  = [];
+
+            foreach ($rows as $i => $row) {
+                $parts['neu' . $i] = $row;
+            }
+
+            $this->modelWrite([['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $field => $parts]]]);
+            $this->sales = null;
+
+            return array_values(array_diff($this->packingIdsOf($sale->id, $field), $before));
+        }
+
         $changes = [];
         $refs    = array_map(static fn (PackingLine $line): string => (string) $line->id, $sale->packing);
 
@@ -484,11 +512,23 @@ final class SalesService
             $refs[]    = '@' . $ref;
         }
 
-        $changes[] = ['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $s->field('sale_packing') => $refs]];
+        $changes[] = ['op' => 'set_values', 'record' => (string) $sale->id, 'values' => [(string) $field => $refs]];
         $answer      = $this->modelWrite($changes);
         $this->sales = null;
 
         return array_map(static fn (int $i): int => (int) ($answer['refs']['pack' . $i] ?? 0), array_keys($rows));
+    }
+
+    /** Whether a field holds its values as parts of the record (composition) rather than by reference. */
+    private function holdsParts(int $node, int $field): bool
+    {
+        return ($this->modelAsk(fn (): array => ModelDoor::shared()->fields($node))[$field]['kind'] ?? '') === 'composition';
+    }
+
+    /** @return list<int> the packaging lines a sale holds, in their order */
+    private function packingIdsOf(int $sale, int $field): array
+    {
+        return array_map('intval', $this->modelValuesOf([$sale])[$sale][$field] ?? []);
     }
 
     /** Whether the model has the field «Stufe» and every stage constant (D-1528); without them the stages are read, not set. */

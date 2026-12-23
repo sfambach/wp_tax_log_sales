@@ -240,6 +240,8 @@ final class SalesPage
             /* translators: %s: the sale's number */
             'packed_after_booking' => sprintf(__('Sale %s is already booked out, so no packaging can be added. Undo its booking in the sales list first, then pack.', 'taxmod-sales'), $error->detail),
             'no_packing_model'    => __('The packaging on the sale is not in the model yet.', 'taxmod-sales'),
+            // Ablauf-Test VK06: the modeller's refusal is English and names its inner fields — logged for us, a plain word for the user.
+            'model'               => self::modelRefused($error->detail),
             default               => $error->getMessage(),
         };
     }
@@ -618,6 +620,13 @@ final class SalesPage
     }
 
     /** @param array<string, string|int> $args */
+    private static function modelRefused(string $detail): string
+    {
+        error_log('Taxmod Sales: the model refused a write: ' . $detail);
+
+        return __('Not saved: the data model refused the change, nothing was written. The details are in the error log; please report it.', 'taxmod-sales');
+    }
+
     public static function url(array $args): string
     {
         return add_query_arg(array_filter(['page' => 'taxmod-lager-modul', 'module' => Plugin::PAGE] + $args, static fn ($v): bool => $v !== '' && $v !== 0), admin_url('admin.php'));
