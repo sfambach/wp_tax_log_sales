@@ -442,14 +442,15 @@ final class SalesPage
             [__('Sold on', 'taxmod-sales'), '11%'],
             [__('Buyer', 'taxmod-sales'), '14%'],
             [__('Item', 'taxmod-sales')],
-            ...($profits === [] ? [] : [[__('Profit', 'taxmod-sales'), '9%']]),
+            ...($profits === [] ? [] : [[__('Profit (without packaging)', 'taxmod-sales'), '11%']]),
             [__('Status', 'taxmod-sales'), '10%'],
         ], $rows, '', false, '6em');
     }
 
     /**
      * N22 (2.0, provisional): the profit of one sale, its parts in the title; a part not known marks the number with «*» and is
-     * named, so a profit without fees or purchase price is never read as the whole truth.
+     * named in the cell («provisional, fees missing»), so a profit without them is never read as the whole truth. The packaging is not
+     * in it yet, which the column's head says.
      */
     public static function profitCell(?Profit $profit): string
     {
@@ -460,8 +461,8 @@ final class SalesPage
         }
 
         $missing = [
-            Profit::FEES => __('fees not recorded', 'taxmod-sales'),
-            Profit::COST => __('purchase price not known', 'taxmod-sales'),
+            Profit::FEES => __('fees missing', 'taxmod-sales'),
+            Profit::COST => __('purchase price missing', 'taxmod-sales'),
         ];
         $title = sprintf(__('Revenue %1$s − fees %2$s − postage %3$s − refund %4$s − purchase %5$s', 'taxmod-sales'),
             ListPage::money($profit->revenue), ListPage::money($profit->fees), ListPage::money($profit->postage),
@@ -472,8 +473,9 @@ final class SalesPage
             $title .= ' (' . implode(', ', $gaps) . ')';
         }
 
-        return '<span title="' . esc_attr($title) . '">'
-            . esc_html(ListPage::money($amount) . ($gaps === [] ? '' : ' *')) . '</span>';
+        // Koordinator 23.12.: a gap is said in the cell itself, so a profit without fees is never taken for the real one.
+        return '<span title="' . esc_attr($title) . '">' . esc_html(ListPage::money($amount)) . '</span>'
+            . ($gaps === [] ? '' : '<br><em>' . esc_html(sprintf(__('provisional, %s', 'taxmod-sales'), implode(', ', $gaps))) . '</em>');
     }
 
     /** The source of the opened row's details (`taxmod_list_details`, D-1147). */
