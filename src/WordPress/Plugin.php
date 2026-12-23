@@ -116,6 +116,8 @@ final class Plugin
         // D-1705: the list «Nummernkreise» names the module of this letter.
         add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : []) + [self::SALE_KIND => ['module' => __('Sale', 'taxmod-sales'), 'printed' => false]]);
         add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::SALE_KIND => __('Sale', 'taxmod-sales')]);
+        // N2 (2.0): the logistics search finds sales by number «V-<record>», order number, buyer or article.
+        add_filter('taxmod_logistics_search', [self::class, 'searchHits'], 10, 2);
         add_filter('taxmod_scan_links', static fn (mixed $links, mixed $kind, mixed $record): array => (is_array($links) ? $links : [])
             + ($kind === self::SALE_KIND && (int) $record > 0 ? [__('Open sales', 'taxmod-sales') => SalesPage::url(['tab' => 'all'])] : []), 10, 3);
         // Stefan 22.12.: the node «Angebotsbausteine» opens on this module's list of the blocks, before the stock module's whole tree.
@@ -282,5 +284,44 @@ final class Plugin
     private static function handlesAdminActions(): bool
     {
         return ! method_exists(\Taxmod\WordPress\Plugin::class, 'handlesAdminActions') || \Taxmod\WordPress\Plugin::handlesAdminActions();
+    }
+    /**
+     * N2 (2.0): sales whose order number, buyer or articles hold every word of the search, or whose number is «V-<record>».
+     *
+     * @return list<array{group: string, label: string, url: string}>
+     */
+    public static function searchHits(mixed $hits, mixed $term): array
+    {
+        $hits = is_array($hits) ? $hits : [];
+        $term = mb_strtolower(trim((string) $term));
+
+        if ($term === '' || ! class_exists(\TaxmodStock\WordPress\Admin\RecordPage::class) || ! current_user_can(SalesRights::SELL)) {
+            return $hits;
+        }
+
+        try {
+            $sales = (new SalesService())->sales();
+        } catch (\Throwable) {
+            return $hits;
+        }
+
+        $number = preg_match('/^' . self::SALE_KIND . '-?([1-9][0-9]*)$/i', $term, $m) === 1 ? (int) $m[1] : 0;
+        $words  = array_values(array_filter(preg_split('/\s+/', $term) ?: []));
+        $found  = 0;
+
+        foreach ($sales as $sale) {
+            $text = mb_strtolower(implode(' ', [$sale->number, $sale->buyer, ...array_map(static fn ($item): string => $item->label, $sale->items)]));
+
+            if ($sale->id === $number || ($words !== [] && array_filter($words, static fn (string $word): bool => ! str_contains($text, $word)) === [])) {
+                $hits[] = ['group' => __('Sales', 'taxmod-sales'), 'label' => trim(self::SALE_KIND . '-' . $sale->id . ' ' . $sale->number . ' · ' . $sale->buyer . ' · ' . $sale->soldOn, ' ·'),
+                    'url' => \TaxmodStock\WordPress\Admin\RecordPage::url($sale->id)];
+
+                if (++$found >= 30) {
+                    break;
+                }
+            }
+        }
+
+        return $hits;
     }
 }
