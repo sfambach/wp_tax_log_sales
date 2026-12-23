@@ -98,6 +98,7 @@ final class SalesPage
                 // with its state (a booked one was booked again as an empty goods issue and counted as success).
                 $states = $this->states();
                 $done   = $this->each($this->ticked(), fn (int $sale) => $this->service->book($this->inState($sale, Sale::TO_BOOK, $states)));
+                Bulk::remember(__('Book: not everything was booked', 'taxmod-sales'), $done, fn (int $sale): array => $this->reportRow($sale));
 
                 return self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $done['ok'], 'err' => $done['err'], 'why' => $done['why']]);
             }
@@ -115,6 +116,7 @@ final class SalesPage
                 // (Nacht-Review 12.12., A12: they were left out in silence and the page said «Buchung zurückgenommen.»).
                 $states = $this->states();
                 $done   = $this->each($this->ticked(), fn (int $id) => $this->service->cancel($this->inState($id, Sale::BOOKED, $states), wp_get_current_user()->display_name));
+                Bulk::remember(__('Undo booking: not everything was undone', 'taxmod-sales'), $done, fn (int $sale): array => $this->reportRow($sale));
 
                 return self::back(['tab' => $tab, 'msg' => 'cancelled', 'n' => $done['ok'], 'err' => $done['err'], 'why' => $done['why']]);
             }
@@ -165,6 +167,27 @@ final class SalesPage
     private function each(array $ids, callable $work): array
     {
         return Bulk::each($ids, $work, static fn (\Throwable $e): string => $e instanceof SalesError ? self::reason($e) : $e->getMessage());
+    }
+
+    /**
+     * A row of the error log (liste-1.0.1, Ablauf-Test VK03): the sale by its number and the platform's own, linked to the list
+     * where it stands — a sale that is gone keeps its number.
+     *
+     * @return array{label: string, url: string}
+     */
+    private function reportRow(int $id): array
+    {
+        $number = class_exists(ObjectNumber::class) ? ObjectNumber::text(Plugin::SALE_KIND, $id) : '#' . $id;
+
+        try {
+            $sale = $this->service->sale($id);
+        } catch (\Throwable) {
+            return ['label' => $number, 'url' => ''];
+        }
+
+        $own = trim($sale->platform . ' ' . $sale->number);
+
+        return ['label' => $number . ($own === '' ? '' : ' · ' . $own), 'url' => self::url(['tab' => $sale->state()])];
     }
 
     /** @return array<int, string> sale → its state, one read for a whole bulk action (CD-7) */
