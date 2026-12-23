@@ -234,13 +234,29 @@ final class OfferService
         return $this->roles()->node('offer_block');
     }
 
-    /** @return list<string> */
-    public function blocks(): array
+    /**
+     * @param list<string> $uses stage 2.0 items 66/68: what the text asks of the blocks' «Verwendung»; empty: every block
+     * @return list<string>
+     */
+    public function blocks(array $uses = []): array
     {
         $this->guard();
         $s = $this->roles();
 
-        return Offers::blocks($this->field(...), $this->ask(fn (): array => ModelDoor::shared()->records($s->node('offer_block'))));
+        return Offers::blocks($this->field(...), $this->ask(fn (): array => ModelDoor::shared()->records($s->node('offer_block'))), $uses);
+    }
+
+    /**
+     * Stage 2.0 item 68 (provisional): an offer of a kit or set asks «Angebot Bausatz», one of a board built here «Angebot
+     * bestückt», anything else only «Angebot»; blocks without a use serve all.
+     *
+     * @return list<string>
+     */
+    private function usesOf(int $material, string $kind): array
+    {
+        $kit = apply_filters('taxmod_stock_is_kit', null, $material) === true;
+
+        return [Offers::USE_OFFER, ...($kit ? [Offers::USE_KIT] : ($kind === OfferText::BUILT ? [Offers::USE_BUILT] : []))];
     }
 
     /**
@@ -913,8 +929,10 @@ final class OfferService
     {
         [$description, $project, $repository] = $this->origin($material);
 
-        return OfferText::compose($this->blocks(), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
-            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods)), $this->kindOf($material), $this->notSupplied($material)));
+        $kind = $this->kindOf($material);
+
+        return OfferText::compose($this->blocks($this->usesOf($material, $kind)), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
+            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods)), $kind, $this->notSupplied($material)));
     }
 
     /**

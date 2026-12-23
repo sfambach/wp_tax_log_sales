@@ -339,18 +339,21 @@ final class OffersPage
             $rows .= '<tr><th scope="row" class="check-column"></th>'
                 . '<td>' . esc_html($block['position']) . '</td>'
                 . '<td>' . ($home === '' ? esc_html($name) : Link::to($home, $name)) . '</td>'
+                . '<td>' . esc_html($block['usage'] === [] ? __('all', 'taxmod-sales') : implode(', ', $block['usage'])) . '</td>'
                 . '<td>' . nl2br(esc_html($block['text']), false) . '</td>'
                 . '<td class="taxmod-acts">' . ($home === '' ? '' : ListPage::button(__('Edit', 'taxmod-sales'), $home, false, '', '', '', [], ListPage::ICON_EDIT)) . '</td></tr>';
         }
 
         if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="5">' . esc_html__('No offer blocks yet. Create the agreed standard texts?', 'taxmod-sales') . ' '
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('No offer blocks yet. Create the agreed standard texts?', 'taxmod-sales') . ' '
                 . $this->postButton(['do' => 'seed'], __('Create standard texts', 'taxmod-sales'), __('Create the standard texts as offer blocks?', 'taxmod-sales'), ListPage::ICON_NEW) . '</td></tr>';
         }
 
         return Screen::list($screen, [['html' => $back . self::placeholderHint() . Bar::list('') . Table::list([
             [__('Position', 'taxmod-sales'), ListPage::FIT],
             [__('Name', 'taxmod-sales'), ListPage::FIT],
+            // Stage 2.0 items 66/68: where a block is used — «Angebot», «Angebot Bausatz», «Angebot bestückt»; empty: all.
+            [__('Use', 'taxmod-sales'), ListPage::FIT],
             [__('Text', 'taxmod-sales')],
         ], $rows, '', false, '6em')]], '', Plugin::VERSION, hint: __('The standard texts a new offer is filled from, in their order. A line whose placeholder stays empty is dropped from the offer; each block needs its line breaks for that.', 'taxmod-sales'));
     }

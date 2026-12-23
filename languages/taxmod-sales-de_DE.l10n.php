@@ -6,6 +6,8 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'all' => 'alle',
+        'Use' => 'Verwendung',
         'Order' => 'Bestellung',
         'Platform' => 'Plattform',
         'Date' => 'Datum',

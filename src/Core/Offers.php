@@ -25,7 +25,7 @@ final class Offers
      * {@see self::of()} answers 0 for one that is not set.
      */
     public const OPTIONAL_ROLES = [
-        'fields' => ['offer_category', 'block_position', 'project_repository', 'offer_channel', 'offer_methods'],
+        'fields' => ['offer_category', 'block_position', 'project_repository', 'offer_channel', 'offer_methods', 'block_usage'],
     ];
 
     /**
@@ -69,11 +69,35 @@ final class Offers
      *
      * @param \Closure(string): int                $field
      * @param array<int, array<int, list<string>>> $blocks record → relation → values, the node «Angebotsbausteine»
+     * @param list<string>                         $uses   stage 2.0: what the text asks ({@see self::serves()}); empty: all
      * @return list<string>
      */
-    public static function blocks(\Closure $field, array $blocks): array
+    public static function blocks(\Closure $field, array $blocks, array $uses = []): array
     {
-        return array_values(array_map(static fn (array $row): string => $row['text'], array_filter(self::blockRows($field, $blocks), static fn (array $row): bool => trim($row['text']) !== '')));
+        return array_values(array_map(static fn (array $row): string => $row['text'], array_filter(self::blockRows($field, $blocks),
+            static fn (array $row): bool => trim($row['text']) !== '' && self::serves($row['usage'], $uses))));
+    }
+
+    /** Stage 2.0 item 68 (provisional): what a new offer of a kit (Bausatz) asks of the blocks, and of anything else built. */
+    public const USE_OFFER = 'Angebot';
+
+    public const USE_KIT = 'Angebot Bausatz';
+
+    public const USE_BUILT = 'Angebot bestückt';
+
+    /**
+     * Stage 2.0 items 66/68 (provisional): a block without «Verwendung» serves every text; one with it only where one of its
+     * uses is asked (case and spaces ignored). Nothing asked: every block.
+     *
+     * @param list<string> $usage the block's uses
+     * @param list<string> $uses  what the text asks
+     */
+    public static function serves(array $usage, array $uses): bool
+    {
+        $norm  = static fn (string $u): string => mb_strtolower(trim(preg_replace('/\s+/u', ' ', $u) ?? $u));
+        $usage = array_values(array_filter(array_map($norm, $usage)));
+
+        return $usage === [] || $uses === [] || array_intersect($usage, array_map($norm, $uses)) !== [];
     }
 
     /**
@@ -82,7 +106,7 @@ final class Offers
      *
      * @param \Closure(string): int                $field  role → field id (0 when an optional one is not set)
      * @param array<int, array<int, list<string>>> $blocks record → relation → values
-     * @return list<array{id: int, name: string, text: string, position: string}>
+     * @return list<array{id: int, name: string, text: string, position: string, usage: list<string>}>
      */
     public static function blockRows(\Closure $field, array $blocks, int $label = 0): array
     {
@@ -95,6 +119,7 @@ final class Offers
                 'name'     => $label > 0 ? (string) ($values[$label][0] ?? '') : '',
                 'text'     => (string) ($values[$field('block_text')][0] ?? ''),
                 'position' => $position,
+                'usage'    => $field('block_usage') > 0 ? array_values(array_map('strval', $values[$field('block_usage')] ?? [])) : [],
             ]];
         }
 

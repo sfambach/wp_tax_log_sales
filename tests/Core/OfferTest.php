@@ -11,7 +11,7 @@ use TaxmodSales\Core\OfferText;
 final class OfferTest extends TestCase
 {
     private const F = ['label' => 1, 'offer_material' => 2, 'offer_count' => 3, 'offer_price' => 4, 'offer_postage' => 5, 'offer_text' => 6,
-        'offer_category' => 7, 'offer_ebay_offer' => 8, 'offer_listing' => 9, 'block_text' => 10, 'block_position' => 11];
+        'offer_category' => 7, 'offer_ebay_offer' => 8, 'offer_listing' => 9, 'block_text' => 10, 'block_position' => 11, 'block_usage' => 12];
 
     private static function field(): \Closure
     {
@@ -43,6 +43,20 @@ final class OfferTest extends TestCase
             7 => [10 => ['a'], 11 => ['10']],
             8 => [10 => ['  ']],
         ]));
+    }
+
+    public function testBlocksServeTheirUseOrAllWithoutOne(): void
+    {
+        $blocks = [
+            5 => [10 => ['all'], 11 => ['10']],
+            6 => [10 => ['kit'], 11 => ['20'], 12 => ['Angebot Bausatz']],
+            7 => [10 => ['built'], 11 => ['30'], 12 => [' angebot  bestückt ']],
+        ];
+
+        self::assertSame(['all', 'kit'], Offers::blocks(self::field(), $blocks, [Offers::USE_OFFER, Offers::USE_KIT]));
+        self::assertSame(['all', 'built'], Offers::blocks(self::field(), $blocks, [Offers::USE_OFFER, Offers::USE_BUILT]));
+        self::assertSame(['all'], Offers::blocks(self::field(), $blocks, [Offers::USE_OFFER]));
+        self::assertSame(['all', 'kit', 'built'], Offers::blocks(self::field(), $blocks));
     }
 
     public function testBlockRowsKeepNameAndEmptyOnesInOrder(): void
