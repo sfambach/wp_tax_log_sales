@@ -440,13 +440,9 @@ final class SalesPage
             // His report 2026-11-17 «lädt ewigkeiten … und passiert nichts»: every item without a material drew the modeller's
             // material choice with all materials, for every sale on the page. The details come when the row opens (D-1147).
             // Nacht-Review 12.12., Nr. 12: the step on first (blue, D-1683), its way back after it — as in the Wareneingang.
-<<<<<<< HEAD
-            ], $this->bookButton($sale, $tab) . $this->unassignButton($sale, $tab)
+            ], $this->bookButton($sale, $tab) . $this->unassignButton($sale, $tab) . $this->removeButton($sale, $tab)
                 // Stage 1.5: the A4 delivery note with the insert text and QR code, in a tab of its own.
                 . ' ' . ListPage::iconLink('media-document', __('Delivery note (A4, print)', 'taxmod-sales'), DeliveryNotePage::url($sale->id), ['target' => '_blank']), ListPage::lazyDetails(self::DETAILS, ['sale' => (string) $sale->id, 'tab' => $tab]));
-=======
-            ], $this->bookButton($sale, $tab) . $this->unassignButton($sale, $tab) . $this->removeButton($sale, $tab), ListPage::lazyDetails(self::DETAILS, ['sale' => (string) $sale->id, 'tab' => $tab]));
->>>>>>> origin/claude/stage-1-5-manual-sale
         }
 
         if ($rows === '') {
