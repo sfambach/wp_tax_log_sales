@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Sales' => 'Verkäufe',
         '%1$d sale to «%2$s».'                                                         => '%1$d Verkauf nach «%2$s».' . "\0" . '%1$d Verkäufe nach «%2$s».',
         '%1$d of %2$d done. Not done:'                                                   => '%1$d von %2$d erledigt. Nicht erledigt:',
         '%1$s (%2$s)'                                                                    => '%1$s (%2$s)',
