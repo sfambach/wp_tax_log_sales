@@ -77,7 +77,7 @@ final class Bulk
         $key    = self::REPORT . get_current_user_id();
         $report = get_transient($key);
 
-        if (! is_array($report) || ! is_array($report['rows'] ?? null) || ! method_exists(ListPage::class, 'reportDialog')) {
+        if (! is_array($report) || ! is_array($report['rows'] ?? null)) {
             return '';
         }
 
