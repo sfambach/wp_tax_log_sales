@@ -90,6 +90,7 @@ final class Plugin
         // D-1632: the right «Verkauf» and the role «Versand/Verkauf» are this module's, not the modeller's.
         SalesRights::boot();
         add_action('admin_init', [SalesService::class, 'handOverStructure']);
+        add_action('wp_abilities_api_init', static fn () => (new FeesAbility())->register());
         // D-1394: the roles this module reads, so the modeller can say which are not set on this site.
         add_filter('taxmod_roles', static function (array $roles): array {
             foreach (Sales::ROLES as $group => $keys) {
@@ -100,7 +101,7 @@ final class Plugin
 
             // D-1528: the stage field comes with a model change; until then the stages are only read. D-1618: the packaging likewise; D-1690 the instructions.
             // INF-074: the offers and their standard texts, likewise optional until the model change is in.
-            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES, Sales::SIZE_ROLES, Sales::INSTRUCTION_ROLES, Offers::ROLES, Offers::OPTIONAL_ROLES] as $optional) {
+            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES, Sales::SIZE_ROLES, Sales::INSTRUCTION_ROLES, Sales::PROFIT_ROLES, Offers::ROLES, Offers::OPTIONAL_ROLES] as $optional) {
                 foreach ($optional as $group => $keys) {
                     foreach ($keys as $key) {
                         $roles[] = ['module' => self::ROLE_MODULE, 'group' => $group, 'key' => $key, 'required' => false];
