@@ -39,4 +39,22 @@ final class ProfitTest extends TestCase
         self::assertNull($profit->amount());
         self::assertContains(Profit::REVENUE, $profit->missing);
     }
+
+    public function testPackagingCountsAtItsPrice(): void
+    {
+        $profit = Profit::of(['sale_total' => 10.0, 'sale_fees' => 1.0], [['count' => 1.0, 'price' => null, 'cost' => 2.0]],
+            [['count' => 2.0, 'cost' => 0.25]]);
+
+        self::assertSame([], $profit->missing);
+        self::assertSame(6.5, $profit->amount());
+    }
+
+    public function testNoPackagingIsNamedOnlyWhenModelled(): void
+    {
+        $items = [['count' => 1.0, 'price' => null, 'cost' => 2.0]];
+
+        self::assertSame([Profit::PACKING], Profit::of(['sale_total' => 10.0, 'sale_fees' => 1.0], $items, [])->missing);
+        self::assertSame([Profit::PACKING], Profit::of(['sale_total' => 10.0, 'sale_fees' => 1.0], $items, [['count' => 1.0, 'cost' => null]])->missing);
+        self::assertSame([], Profit::of(['sale_total' => 10.0, 'sale_fees' => 1.0], $items)->missing);
+    }
 }

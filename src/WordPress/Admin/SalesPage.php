@@ -442,15 +442,15 @@ final class SalesPage
             [__('Sold on', 'taxmod-sales'), '11%'],
             [__('Buyer', 'taxmod-sales'), '14%'],
             [__('Item', 'taxmod-sales')],
-            ...($profits === [] ? [] : [[__('Profit (without packaging)', 'taxmod-sales'), '11%']]),
+            ...($profits === [] ? [] : [[__('Profit', 'taxmod-sales'), '11%']]),
             [__('Status', 'taxmod-sales'), '10%'],
         ], $rows, '', false, '6em');
     }
 
     /**
      * N22 (2.0, provisional): the profit of one sale, its parts in the title; a part not known marks the number with «*» and is
-     * named in the cell («provisional, fees missing»), so a profit without them is never read as the whole truth. The packaging is not
-     * in it yet, which the column's head says.
+     * named in the cell («provisional, fees missing»), so a profit without them is never read as the whole truth. N22b: the packaging
+     * counts at the purchase price of its material; a sale without packaging says so.
      */
     public static function profitCell(?Profit $profit): string
     {
@@ -463,10 +463,11 @@ final class SalesPage
         $missing = [
             Profit::FEES => __('fees missing', 'taxmod-sales'),
             Profit::COST => __('purchase price missing', 'taxmod-sales'),
+            Profit::PACKING => __('packaging missing', 'taxmod-sales'),
         ];
-        $title = sprintf(__('Revenue %1$s − fees %2$s − postage %3$s − refund %4$s − purchase %5$s', 'taxmod-sales'),
+        $title = sprintf(__('Revenue %1$s − fees %2$s − postage %3$s − refund %4$s − purchase %5$s − packaging %6$s', 'taxmod-sales'),
             ListPage::money($profit->revenue), ListPage::money($profit->fees), ListPage::money($profit->postage),
-            ListPage::money($profit->refund), ListPage::money($profit->cost));
+            ListPage::money($profit->refund), ListPage::money($profit->cost), ListPage::money($profit->packing));
         $gaps  = array_values(array_intersect_key($missing, array_flip($profit->missing)));
 
         if ($gaps !== []) {
