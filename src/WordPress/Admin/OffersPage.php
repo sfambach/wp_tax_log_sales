@@ -40,9 +40,11 @@ final class OffersPage
     public const BULK_WITHDRAW = 'taxmod_offers_bulk_withdraw';
     /** Nacht-Review 12.12., Nr. 19: the row's «Angebot löschen» for many drafts. */
     public const BULK_REMOVE = 'taxmod_offers_bulk_remove';
+    /** 2.0 item 65: the row's «Einstellen» for many prepared offers; a channel that needs a typed address refuses each. */
+    public const BULK_PUBLISH = 'taxmod_offers_bulk_publish';
 
     /** @var list<string> */
-    public const ACTIONS = [self::ACTION, self::BULK_PREPARE, self::BULK_END, self::BULK_WITHDRAW, self::BULK_REMOVE];
+    public const ACTIONS = [self::ACTION, self::BULK_PREPARE, self::BULK_END, self::BULK_WITHDRAW, self::BULK_REMOVE, self::BULK_PUBLISH];
 
     private const NONCE = 'taxmod_offers';
     private const FORM = 'taxmod-offers-bulk';
@@ -156,6 +158,13 @@ final class OffersPage
                     $done = $each($ticked, fn (int $o) => $this->service->end($o));
 
                     return $here('ended', 0, $done['ok'], $done);
+                }
+
+                if ($action === self::BULK_PUBLISH) {
+                    // Only prepared offers go live (the service refuses the others with their state); each one not done is named.
+                    $done = $each($ticked, fn (int $o) => $this->service->publish($o) !== '' ?: throw SalesError::fromChannel(__('The channel answered without a listing.', 'taxmod-sales')));
+
+                    return $here('listed', 0, $done['ok'], $done);
                 }
 
                 if ($action === self::BULK_REMOVE) {
@@ -398,8 +407,8 @@ final class OffersPage
             // row's «Bei … aktualisieren» (prepare once more), «Löschen» its «Angebot löschen» (drafts only).
             Offer::DRAFT  => [self::BULK_PREPARE => __('Prepare', 'taxmod-sales'), self::BULK_REMOVE => self::bulkRemove()],
             Offer::LISTED => [self::BULK_PREPARE => __('Update', 'taxmod-sales'), self::BULK_END => __('End', 'taxmod-sales')],
-            Offer::PREPARED => [self::BULK_PREPARE => __('Update', 'taxmod-sales'), self::BULK_WITHDRAW => __('Back to draft', 'taxmod-sales')],
-            default       => [self::BULK_PREPARE => __('Prepare / update', 'taxmod-sales'), self::BULK_WITHDRAW => __('Back to draft', 'taxmod-sales'), self::BULK_END => __('End', 'taxmod-sales'),
+            Offer::PREPARED => [self::BULK_PUBLISH => self::bulkPublish(), self::BULK_PREPARE => __('Update', 'taxmod-sales'), self::BULK_WITHDRAW => __('Back to draft', 'taxmod-sales')],
+            default       => [self::BULK_PREPARE => __('Prepare / update', 'taxmod-sales'), self::BULK_PUBLISH => self::bulkPublish(), self::BULK_WITHDRAW => __('Back to draft', 'taxmod-sales'), self::BULK_END => __('End', 'taxmod-sales'),
                 self::BULK_REMOVE => self::bulkRemove()],
         };
         // D-1545: the offers come page by page through the one building block; the count names them all.
@@ -734,6 +743,7 @@ final class OffersPage
             'priced'    => sprintf(__('Price taken from purchase price: %s – please check; «Refill text» puts it in the text.', 'taxmod-sales'), ListPage::money($n / 100)),
             'prepared'  => sprintf(_n('%d offer prepared.', '%d offers prepared.', $n, 'taxmod-sales'), $n),
             'published' => __('Offer listed.', 'taxmod-sales'),
+            'listed'    => sprintf(_n('%d offer listed.', '%d offers listed.', $n, 'taxmod-sales'), $n),
             'reconciled' => sprintf(_n('Sync: %d offer adjusted.', 'Sync: %d offers adjusted.', $n, 'taxmod-sales'), $n),
             'ended'     => sprintf(_n('%d offer ended.', '%d offers ended.', $n, 'taxmod-sales'), $n),
             'withdrawn' => $n === 0 ? __('Offer withdrawn.', 'taxmod-sales') : sprintf(_n('%d offer back to draft.', '%d offers back to draft.', $n, 'taxmod-sales'), $n),
@@ -777,6 +787,16 @@ final class OffersPage
     private static function bulkRemove(): array
     {
         return [__('Delete', 'taxmod-sales'), SalesRights::SELL, __('Only drafts are deleted; whatever is prepared or listed stays and is reported as not done.', 'taxmod-sales')];
+    }
+
+    /**
+     * The bulk action «Einstellen» (2.0 item 65): it puts the offers live at their channel, so it says so before.
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private static function bulkPublish(): array
+    {
+        return [__('List', 'taxmod-sales'), SalesRights::SELL, __('The ticked prepared offers go live at their channel now. Drafts, listed offers and channels that need a typed address are reported as not done.', 'taxmod-sales')];
     }
 
     /** A material opens in the logistics' material view (links rule 29.11./01.12.). */

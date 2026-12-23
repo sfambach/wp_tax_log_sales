@@ -6,6 +6,9 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'List' => 'Einstellen',
+        'The ticked prepared offers go live at their channel now. Drafts, listed offers and channels that need a typed address are reported as not done.' => 'Die angehakten vorbereiteten Angebote gehen jetzt bei ihrem Kanal live. Entwürfe, eingestellte Angebote und Kanäle, die eine getippte Adresse brauchen, werden als nicht erledigt gemeldet.',
+        'The channel answered without a listing.' => 'Der Kanal hat ohne Angebotsnummer geantwortet.',
         'all' => 'alle',
         'Use' => 'Verwendung',
         'Order' => 'Bestellung',
@@ -50,6 +53,7 @@ return [
         '%d offer block'                                                                 => '%d Angebotsbaustein' . "\0" . '%d Angebotsbausteine',
         '%d offer block created.'                                                        => '%d Angebotsbaustein angelegt.' . "\0" . '%d Angebotsbausteine angelegt.',
         '%d offer ended.'                                                                => '%d Angebot beendet.' . "\0" . '%d Angebote beendet.',
+        '%d offer listed.' => '%d Angebot eingestellt.' . "\0" . '%d Angebote eingestellt.',
         '%d offer prepared.'                                                             => '%d Angebot vorbereitet.' . "\0" . '%d Angebote vorbereitet.',
         '%d offers deleted.'                                                             => '%d Angebote gelöscht.',
         '%d sale'                                                                        => '%d Verkauf' . "\0" . '%d Verkäufe',
