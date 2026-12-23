@@ -236,7 +236,9 @@ final class SalesPage
             'no_outbound_place'   => __('No goods-out place: give a storage place the place function «Goods out».', 'taxmod-sales'),
             'no_packing_material' => __('No packaging material chosen.', 'taxmod-sales'),
             /* translators: %s: the sale's number */
-            'not_packable'        => sprintf(__('Sale %s is not in «Pack» or is already booked out.', 'taxmod-sales'), $error->detail),
+            'not_packable'        => sprintf(__('Sale %s is not in «Pack».', 'taxmod-sales'), $error->detail),
+            /* translators: %s: the sale's number */
+            'packed_after_booking' => sprintf(__('Sale %s is already booked out, so no packaging can be added. Undo its booking in the sales list first, then pack.', 'taxmod-sales'), $error->detail),
             'no_packing_model'    => __('The packaging on the sale is not in the model yet.', 'taxmod-sales'),
             default               => $error->getMessage(),
         };

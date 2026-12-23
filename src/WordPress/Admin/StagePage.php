@@ -227,7 +227,10 @@ final class StagePage
             . ($rows === '' ? '<p class="description">' . esc_html__('No packaging yet.', 'taxmod-sales') . '</p>' : $rows)
             . ($offer === [] ? '' : '<p>' . esc_html__('Last used:', 'taxmod-sales') . ' ' . implode(', ', array_map($line, $offer)) . ' '
                 . ListPage::button(__('Apply', 'taxmod-sales'), '', false, 'packing_do', 'take:' . $sale->id, $form) . '</p>')
-            . '<p>' . $this->service->packingControls($form) . '</p>'
+            // Ablauf-Test VK06 (23.12., Blocker): the modeller's chooser holds block elements (its tree is <div>s); inside a <p> the
+            // browser closes the <p> at the first <div> and with it the dialog's spans, so «Add» fell out of the panel under the
+            // chooser's shade and could not be clicked. A <div> holds them.
+            . '<div class="taxmod-sales-pack-controls">' . $this->service->packingControls($form) . '</div>'
             . $this->sizeRows($sale, $size, $form);
         $shown .= $size === null || $size['chosen'] === 0 ? '' : ($shown === '' ? '' : '<br>') . esc_html(sprintf(__('Size class: %s', 'taxmod-sales'), $this->sizeName($sale, $size['chosen'])));
 

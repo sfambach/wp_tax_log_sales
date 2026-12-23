@@ -399,12 +399,19 @@ final class SalesService
     public function addPacking(int $saleId, array $submitted): void
     {
         $s     = $this->roles();
-        $sale  = $this->packable($saleId);
+
+        if (! $this->canPack()) {
+            throw SalesError::noPackingModel();
+        }
+
+        // Ablauf-Test VK06: «nothing chosen» is said first — the sale's state only matters once there is something to add.
         $typed = $this->modelTyped($s->node('packing_line'), $submitted);
 
         if ((int) ($typed[$s->field('packing_part')] ?? 0) <= 0) {
             throw SalesError::noPackingMaterial();
         }
+
+        $sale = $this->packable($saleId);
 
         $this->writePacking($sale, [$typed]);
     }
@@ -449,8 +456,12 @@ final class SalesService
 
         $sale = $this->sale($saleId);
 
-        if ($sale->stage !== Stage::PACK || $sale->state() === Sale::BOOKED) {
+        if ($sale->stage !== Stage::PACK) {
             throw SalesError::notPackable($sale->number);
+        }
+
+        if ($sale->state() === Sale::BOOKED) {
+            throw SalesError::packedAfterBooking($sale->number);
         }
 
         return $sale;
