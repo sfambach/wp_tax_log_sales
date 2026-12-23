@@ -87,7 +87,8 @@ final class SalesPage
                 ListPage::fail(__('No permission.', 'taxmod-sales'));
             }
 
-            ListPage::nonce(self::NONCE);
+            // VK11 (Ablauf-Test 23.12.): «Verkauft» offers the way back of a sale in its own bar — that form carries the stage page's nonce.
+            ListPage::nonce($action !== self::ACTION && isset($_POST['stage']) ? StagePage::NONCE : self::NONCE);
 
             if (in_array($action, [self::BULK_BOOK, self::BULK_UNASSIGN, self::BULK_CANCEL], true) && $this->ticked() === []) {
                 ListPage::fail(__('No sale selected.', 'taxmod-sales'));
@@ -98,6 +99,7 @@ final class SalesPage
                 // with its state (a booked one was booked again as an empty goods issue and counted as success).
                 $states = $this->states();
                 $done   = $this->each($this->ticked(), fn (int $sale) => $this->service->book($this->inState($sale, Sale::TO_BOOK, $states)));
+                Bulk::remember(__('Book: not everything was booked', 'taxmod-sales'), $done, fn (int $sale): array => $this->reportRow($sale));
 
                 return self::back(['tab' => $tab, 'msg' => 'booked', 'n' => $done['ok'], 'err' => $done['err'], 'why' => $done['why']]);
             }
@@ -115,6 +117,7 @@ final class SalesPage
                 // (Nacht-Review 12.12., A12: they were left out in silence and the page said «Buchung zurückgenommen.»).
                 $states = $this->states();
                 $done   = $this->each($this->ticked(), fn (int $id) => $this->service->cancel($this->inState($id, Sale::BOOKED, $states), wp_get_current_user()->display_name));
+                Bulk::remember(__('Undo booking: not everything was undone', 'taxmod-sales'), $done, fn (int $sale): array => $this->reportRow($sale));
 
                 return self::back(['tab' => $tab, 'msg' => 'cancelled', 'n' => $done['ok'], 'err' => $done['err'], 'why' => $done['why']]);
             }
@@ -165,6 +168,27 @@ final class SalesPage
     private function each(array $ids, callable $work): array
     {
         return Bulk::each($ids, $work, static fn (\Throwable $e): string => $e instanceof SalesError ? self::reason($e) : $e->getMessage());
+    }
+
+    /**
+     * A row of the error log (liste-1.0.1, Ablauf-Test VK03): the sale by its number and the platform's own, linked to the list
+     * where it stands — a sale that is gone keeps its number.
+     *
+     * @return array{label: string, url: string}
+     */
+    private function reportRow(int $id): array
+    {
+        $number = class_exists(ObjectNumber::class) ? ObjectNumber::text(Plugin::SALE_KIND, $id) : '#' . $id;
+
+        try {
+            $sale = $this->service->sale($id);
+        } catch (\Throwable) {
+            return ['label' => $number, 'url' => ''];
+        }
+
+        $own = trim($sale->platform . ' ' . $sale->number);
+
+        return ['label' => $number . ($own === '' ? '' : ' · ' . $own), 'url' => self::url(['tab' => $sale->state()])];
     }
 
     /** @return array<int, string> sale → its state, one read for a whole bulk action (CD-7) */
@@ -236,8 +260,12 @@ final class SalesPage
             'no_outbound_place'   => __('No goods-out place: give a storage place the place function «Goods out».', 'taxmod-sales'),
             'no_packing_material' => __('No packaging material chosen.', 'taxmod-sales'),
             /* translators: %s: the sale's number */
-            'not_packable'        => sprintf(__('Sale %s is not in «Pack» or is already booked out.', 'taxmod-sales'), $error->detail),
+            'not_packable'        => sprintf(__('Sale %s is not in «Pack».', 'taxmod-sales'), $error->detail),
+            /* translators: %s: the sale's number */
+            'packed_after_booking' => sprintf(__('Sale %s is already booked out, so no packaging can be added. Undo its booking in the sales list first, then pack.', 'taxmod-sales'), $error->detail),
             'no_packing_model'    => __('The packaging on the sale is not in the model yet.', 'taxmod-sales'),
+            // Ablauf-Test VK06: the modeller's refusal is English and names its inner fields — logged for us, a plain word for the user.
+            'model'               => self::modelRefused($error->detail),
             default               => $error->getMessage(),
         };
     }
@@ -269,6 +297,50 @@ final class SalesPage
         };
 
         return array_filter(array_intersect_key($all, array_flip($wanted)), static fn ($a): bool => $a !== null);
+    }
+
+    /**
+     * VK11 (Ablauf-Test 23.12., «Rückweg an Zeile, Mehrfachaktion und Übersicht»): «Verkauft» is the first stage, so its way back
+     * is the sale's own — «Buchung zurücknehmen», else «Zuordnung lösen» — at the row, back to the stage page it was pressed on.
+     */
+    public function wayBack(Sale $sale, string $stage): string
+    {
+        $tab = $sale->state();
+
+        if ($tab === Sale::BOOKED) {
+            if (! $this->service->canBook()) {
+                return '';
+            }
+
+            return $this->cancelButton($sale, ['tab' => $tab, 'stage' => $stage]);
+        }
+
+        if (Sales::assignedOf([$sale], [$sale->id]) === []) {
+            return '';
+        }
+
+        /* translators: %s: the sale's number */
+        return $this->postButton(['do' => 'unassign_sale', 'sale' => $sale->id, 'tab' => $tab, 'stage' => $stage], __('Release assignment', 'taxmod-sales'),
+            sprintf(__('Remove the material of all unbooked items of sale %s again?', 'taxmod-sales'), $sale->number), 'editor-unlink');
+    }
+
+    /**
+     * «Buchung zurücknehmen» of one sale — a Storno, asking its own right (D-1693); grey with the reason without it.
+     *
+     * @param array<string, string|int> $fields where the act comes back to
+     */
+    private function cancelButton(Sale $sale, array $fields): string
+    {
+        /* translators: %s: the sale's number */
+        return $this->postButton(['do' => 'cancel', 'sale' => $sale->id] + $fields, __('Undo booking', 'taxmod-sales'),
+            sprintf(__('Undo the booking of sale %s? The goods issue is cancelled; stock recorded afterwards stays (D-1262).', 'taxmod-sales'), $sale->number), ListPage::ICON_UNDO, false,
+            current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? '' : __('Undo booking: you lack the right «Cancel sale».', 'taxmod-sales'));
+    }
+
+    /** VK11: the same ways back for the ticked sales of «Verkauft» and «Alle». @return array<string, mixed> */
+    public function wayBackBulk(): array
+    {
+        return array_intersect_key($this->bulkActions(), array_flip([self::BULK_CANCEL, self::BULK_UNASSIGN]));
     }
 
     /** The bulk action «Material zuordnen»: one material for the items without one in the ticked sales. */
@@ -509,9 +581,7 @@ final class SalesPage
                     : sprintf(__('Book sale %s? Every item leaves a stock lot; without stock it is refused.', 'taxmod-sales'), $sale->number), ListPage::ICON_STORE, true),
             // Nacht-Review 12.12., Nr. 13: without the right to cancel the way back is grey with the reason, not hidden.
             /* translators: %s: the sale's number */
-            Sale::BOOKED  => $this->postButton(['do' => 'cancel', 'sale' => $sale->id, 'tab' => $tab], __('Undo booking', 'taxmod-sales'),
-                sprintf(__('Undo the booking of sale %s? The goods issue is cancelled; stock recorded afterwards stays (D-1262).', 'taxmod-sales'), $sale->number), ListPage::ICON_UNDO, false,
-                current_user_can(\TaxmodSales\WordPress\SalesRights::CANCEL) ? '' : __('Undo booking: you lack the right «Cancel sale».', 'taxmod-sales')),
+            Sale::BOOKED  => $this->cancelButton($sale, ['tab' => $tab]),
             default       => '',
         };
     }
@@ -616,6 +686,13 @@ final class SalesPage
     }
 
     /** @param array<string, string|int> $args */
+    private static function modelRefused(string $detail): string
+    {
+        error_log('Taxmod Sales: the model refused a write: ' . $detail);
+
+        return __('Not saved: the data model refused the change, nothing was written. The details are in the error log; please report it.', 'taxmod-sales');
+    }
+
     public static function url(array $args): string
     {
         return add_query_arg(array_filter(['page' => 'taxmod-lager-modul', 'module' => Plugin::PAGE] + $args, static fn ($v): bool => $v !== '' && $v !== 0), admin_url('admin.php'));

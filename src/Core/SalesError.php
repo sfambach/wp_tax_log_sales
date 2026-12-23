@@ -89,9 +89,15 @@ final class SalesError extends \RuntimeException
         return new self('no_packing_material', '', 'No packaging material chosen.');
     }
 
+    /** Ablauf-Test VK06: a sale booked out already takes no more packaging — its goods issue went without it. */
+    public static function packedAfterBooking(string $sale): self
+    {
+        return new self('packed_after_booking', $sale, 'Sale ' . $sale . ' is booked out already; undo its booking first, then pack.');
+    }
+
     public static function notPackable(string $sale): self
     {
-        return new self('not_packable', $sale, 'Sale ' . $sale . ' is not at «Packen» or is booked already.');
+        return new self('not_packable', $sale, 'Sale ' . $sale . ' is not at «Packen».');
     }
 
     public static function noOfferModel(): self
