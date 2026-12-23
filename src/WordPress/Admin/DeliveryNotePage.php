@@ -22,9 +22,16 @@ final class DeliveryNotePage
     {
     }
 
-    public static function url(int $sale): string
+    /** @param ''|'pdf'|'send' $as N15 (2.0): the page, the PDF, or the PDF sent to the print service */
+    public static function url(int $sale, string $as = ''): string
     {
-        return wp_nonce_url(add_query_arg(['action' => self::ACTION, 'sale' => (string) $sale], admin_url('admin-post.php')), self::NONCE);
+        return wp_nonce_url(add_query_arg(array_filter(['action' => self::ACTION, 'sale' => (string) $sale, 'as' => $as]), admin_url('admin-post.php')), self::NONCE);
+    }
+
+    /** N15: the print service's queue for A4 (option key «queue»); empty, the note is only downloaded as a PDF. */
+    public static function queue(): string
+    {
+        return trim((string) (((array) get_option(self::OPTION, []))['queue'] ?? ''));
     }
 
     /** @return array{sender: string, text: string, link: string} */
@@ -58,28 +65,52 @@ final class DeliveryNotePage
         $names     = $materials === [] ? [] : $this->service->labelsOf($materials);
         $date      = wp_date(get_option('date_format') ?: 'd.m.Y', strtotime($sale->day() !== '' ? $sale->day() : 'now') ?: time());
         $note      = DeliveryNote::of($sale, self::texts(), $names, (string) $date, self::qr());
+        $as        = sanitize_key((string) ($_GET['as'] ?? ''));
+
+        if ($as !== '' && \TaxmodSales\WordPress\DeliveryNotePdf::available()) {
+            $pdf = \TaxmodSales\WordPress\DeliveryNotePdf::render($note, self::facts(), __('Delivery note', 'taxmod-sales'), __('Qty', 'taxmod-sales'), __('Item', 'taxmod-sales'));
+
+            if ($as === 'send' && self::queue() !== '' && method_exists(\Taxmod\WordPress\ModelDoor::class, 'queuePrint')) {
+                $job = \Taxmod\WordPress\ModelDoor::shared()->queuePrint($pdf, 'A4', 'V-' . $sale->id, sprintf(/* translators: %s: sale number */ __('Delivery note %s', 'taxmod-sales'), $note['title']), 1, ['queue' => self::queue()]);
+                wp_die(esc_html(sprintf(/* translators: %d: print job */ __('Sent to the print service as job %d.', 'taxmod-sales'), $job)), '', ['response' => 200, 'back_link' => true]);
+            }
+
+            nocache_headers();
+            header('Content-Type: application/pdf');
+            header('Content-Disposition: inline; filename="delivery-note-' . (int) $sale->id . '.pdf"');
+            echo $pdf; // phpcs:ignore WordPress.Security.EscapeOutput -- a PDF
+            exit;
+        }
 
         nocache_headers();
         header('Content-Type: text/html; charset=utf-8');
-        echo $this->page($note); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in page()
+        echo $this->page($note, (int) $sale->id); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in page()
         exit;
     }
 
     /** @param array{title: string, sender: list<string>, buyer: string, facts: list<array{0: string, 1: string}>, items: list<array{0: string, 1: string}>, text: list<string>, link: string, qr: string} $note */
-    private function page(array $note): string
+    /** @return array<string, string> */
+    private static function facts(): array
     {
-        $facts = [
+        return [
             'number'   => __('Order', 'taxmod-sales'),
             'platform' => __('Platform', 'taxmod-sales'),
             'date'     => __('Date', 'taxmod-sales'),
         ];
+    }
+
+    private function page(array $note, int $sale = 0): string
+    {
+        $facts = self::facts();
         $lines = static fn (array $list): string => implode('<br>', array_map('esc_html', $list));
         $rows  = implode('', array_map(static fn (array $item): string => '<tr><td class="taxmod-sales-note-count">' . esc_html($item[0]) . '</td><td>' . esc_html($item[1]) . '</td></tr>', $note['items']));
         $css   = plugins_url('assets/delivery-note.css', dirname(__DIR__, 3) . '/wp_tax_log_sales.php');
 
         return '<!DOCTYPE html><html lang="' . esc_attr(get_bloginfo('language')) . '"><head><meta charset="utf-8"><title>' . esc_html(sprintf(__('Delivery note %s', 'taxmod-sales'), $note['title'])) . '</title>'
             . '<link rel="stylesheet" href="' . esc_url($css) . '"></head><body class="taxmod-sales-note">'
-            . '<p class="taxmod-sales-note-bar"><button type="button" data-taxmod-sales-print>' . esc_html__('Print', 'taxmod-sales') . '</button></p>'
+            . '<p class="taxmod-sales-note-bar"><button type="button" data-taxmod-sales-print>' . esc_html__('Print', 'taxmod-sales') . '</button>'
+            . (! \TaxmodSales\WordPress\DeliveryNotePdf::available() || $sale === 0 ? '' : ' <a href="' . esc_url(self::url($sale, 'pdf')) . '">' . esc_html__('PDF', 'taxmod-sales') . '</a>'
+                . (self::queue() === '' ? '' : ' <a href="' . esc_url(self::url($sale, 'send')) . '">' . esc_html__('To the print service', 'taxmod-sales') . '</a>')) . '</p>'
             . '<div class="taxmod-sales-note-head"><div><p class="taxmod-sales-note-sender">' . $lines($note['sender']) . '</p><p>' . esc_html($note['buyer']) . '</p></div>'
             . '<dl>' . implode('', array_map(static fn (array $f): string => '<dt>' . esc_html($facts[$f[0]] ?? $f[0]) . '</dt><dd>' . esc_html($f[1]) . '</dd>', $note['facts'])) . '</dl></div>'
             . '<h1>' . esc_html__('Delivery note', 'taxmod-sales') . '</h1>'

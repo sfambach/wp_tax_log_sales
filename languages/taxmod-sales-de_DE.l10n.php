@@ -6,6 +6,9 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'PDF' => 'PDF',
+        'To the print service' => 'An den Druckdienst',
+        'Sent to the print service as job %d.' => 'Als Auftrag %d an den Druckdienst geschickt.',
         'Order' => 'Bestellung',
         'Platform' => 'Plattform',
         'Date' => 'Datum',
