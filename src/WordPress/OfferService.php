@@ -1178,7 +1178,7 @@ final class OfferService
      * @param list<int>                             $fields
      * @return array<int, array<int, float>>
      */
-    private function numbers(array $records, array $fields): array
+    public function numbers(array $records, array $fields): array
     {
         $door   = ModelDoor::shared();
         $unit   = $this->ask(fn (): array => $door->amountFields($fields));
