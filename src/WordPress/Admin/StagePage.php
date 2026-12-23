@@ -40,7 +40,7 @@ final class StagePage
     /** The overview over every stage (D-1611): no stage of the process, a view of this page — never stored at a sale. */
     public const ALL = 'all';
 
-    private const NONCE = 'taxmod_sales_stage';
+    public const NONCE = 'taxmod_sales_stage';
     private const FORM = 'taxmod-sales-stage-bulk';
     private const STEP_FORM = 'taxmod-sales-stage-step';
 
@@ -227,7 +227,10 @@ final class StagePage
             . ($rows === '' ? '<p class="description">' . esc_html__('No packaging yet.', 'taxmod-sales') . '</p>' : $rows)
             . ($offer === [] ? '' : '<p>' . esc_html__('Last used:', 'taxmod-sales') . ' ' . implode(', ', array_map($line, $offer)) . ' '
                 . ListPage::button(__('Apply', 'taxmod-sales'), '', false, 'packing_do', 'take:' . $sale->id, $form) . '</p>')
-            . '<p>' . $this->service->packingControls($form) . '</p>'
+            // Ablauf-Test VK06 (23.12., Blocker): the modeller's chooser holds block elements (its tree is <div>s); inside a <p> the
+            // browser closes the <p> at the first <div> and with it the dialog's spans, so «Add» fell out of the panel under the
+            // chooser's shade and could not be clicked. A <div> holds them.
+            . '<div class="taxmod-sales-pack-controls">' . $this->service->packingControls($form) . '</div>'
             . $this->sizeRows($sale, $size, $form);
         $shown .= $size === null || $size['chosen'] === 0 ? '' : ($shown === '' ? '' : '<br>') . esc_html(sprintf(__('Size class: %s', 'taxmod-sales'), $this->sizeName($sale, $size['chosen'])));
 
@@ -309,6 +312,9 @@ final class StagePage
             /* translators: %s: the previous stage */
             self::BULK_BACK => $previous === null ? '' : sprintf(__('Back: %s', 'taxmod-sales'), $names[$previous]),
         ]);
+        // VK11 (Ablauf-Test 23.12.): «Verkauft» has no stage before it — its way back is the sale's own, in the bar too.
+        $sales    = new SalesPage($this->service);
+        $bulk    += $all || $this->stage === Stage::SOLD ? $sales->wayBackBulk() : [];
         // Nacht-Review 12.12. (D3): without the field «Stufe» the steps are grey with the reason, not missing.
         $locked   = $canStage ? '' : __('the field «Stage» is not in the model yet.', 'taxmod-sales');
         // The hidden fields stand before the bar: list-head.js finds the bar only right above the table (one row).
@@ -336,7 +342,8 @@ final class StagePage
                 $items,
                 ...($packing ? [$this->packingCell($sale, $every, $packLabels, $this->service->canSize() ? ($sizes[$sale->id] ?? ['chosen' => 0, 'suggested' => 0]) : null)] : []),
                 ...($all ? [Link::to(self::url($sale->stage), $names[$sale->stage])] : []),
-            ], $this->stepButtons($sale, $all ? Stage::previous($sale->stage) : $previous, $all ? Stage::next($sale->stage) : $next, $locked),
+            ], $this->stepButtons($sale, $all ? Stage::previous($sale->stage) : $previous, $all ? Stage::next($sale->stage) : $next, $locked)
+                . ($sale->stage === Stage::SOLD ? ' ' . $sales->wayBack($sale, $this->stage) : ''),
                 ListPage::lazyDetails(SalesPage::DETAILS, ['sale' => (string) $sale->id, 'tab' => 'all', 'stage' => $this->stage]));
         }
 
