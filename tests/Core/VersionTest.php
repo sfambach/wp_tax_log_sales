@@ -14,8 +14,8 @@ final class VersionTest extends TestCase
     {
         $file = (string) file_get_contents(dirname(__DIR__, 2) . '/wp_tax_log_sales.php');
 
-        self::assertSame(1, preg_match('/^ \* Version:\s*([0-9.]+)\s*$/m', $file, $header));
-        self::assertSame(1, preg_match("/define\('TAXMOD_SALES_VERSION', '([0-9.]+)'\);/", $file, $constant));
+        self::assertSame(1, preg_match('/^ \* Version:\s*([0-9A-Za-z.-]+)\s*$/m', $file, $header));
+        self::assertSame(1, preg_match("/define\('TAXMOD_SALES_VERSION', '([0-9A-Za-z.-]+)'\);/", $file, $constant));
         self::assertSame($header[1], $constant[1]);
     }
 
