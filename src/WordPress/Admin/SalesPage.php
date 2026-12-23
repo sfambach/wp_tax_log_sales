@@ -10,6 +10,7 @@ use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\ObjectNumber;
 use Taxmod\WordPress\Admin\StatusBar;
+use TaxmodSales\Core\Profit;
 use TaxmodSales\Core\Sale;
 use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\SalesError;
@@ -420,6 +421,8 @@ final class SalesPage
         }
 
         $materials = $assigned === [] ? [] : $this->service->labelsOf(array_values($assigned));
+        // N22 (2.0, provisional): what each sale earned, one read for all shown sales.
+        $profits = $this->service->profitsOf($shown);
 
         foreach ($shown as $sale) {
             $items = implode('<br>', array_map(static fn (SoldItem $item): string => esc_html(self::quantity($item->count) . ' × ') . self::itemName($item, $materials)
@@ -432,6 +435,7 @@ final class SalesPage
                 ListPage::dateCell($sale->day()),
                 esc_html($sale->buyer),
                 $items,
+                ...($profits === [] ? [] : [self::profitCell($profits[$sale->id] ?? null)]),
                 esc_html($names[$sale->state()]),
             // His report 2026-11-17 «lädt ewigkeiten … und passiert nichts»: every item without a material drew the modeller's
             // material choice with all materials, for every sale on the page. The details come when the row opens (D-1147).
@@ -459,8 +463,40 @@ final class SalesPage
             [__('Sold on', 'taxmod-sales'), '11%'],
             [__('Buyer', 'taxmod-sales'), '14%'],
             [__('Item', 'taxmod-sales')],
+            ...($profits === [] ? [] : [[__('Profit (without packaging)', 'taxmod-sales'), '11%']]),
             [__('Status', 'taxmod-sales'), '10%'],
         ], $rows, '', false, '6em');
+    }
+
+    /**
+     * N22 (2.0, provisional): the profit of one sale, its parts in the title; a part not known marks the number with «*» and is
+     * named in the cell («provisional, fees missing»), so a profit without them is never read as the whole truth. The packaging is not
+     * in it yet, which the column's head says.
+     */
+    public static function profitCell(?Profit $profit): string
+    {
+        $amount = $profit?->amount();
+
+        if ($profit === null || $amount === null) {
+            return '<span title="' . esc_attr__('Revenue not known', 'taxmod-sales') . '">—</span>';
+        }
+
+        $missing = [
+            Profit::FEES => __('fees missing', 'taxmod-sales'),
+            Profit::COST => __('purchase price missing', 'taxmod-sales'),
+        ];
+        $title = sprintf(__('Revenue %1$s − fees %2$s − postage %3$s − refund %4$s − purchase %5$s', 'taxmod-sales'),
+            ListPage::money($profit->revenue), ListPage::money($profit->fees), ListPage::money($profit->postage),
+            ListPage::money($profit->refund), ListPage::money($profit->cost));
+        $gaps  = array_values(array_intersect_key($missing, array_flip($profit->missing)));
+
+        if ($gaps !== []) {
+            $title .= ' (' . implode(', ', $gaps) . ')';
+        }
+
+        // Koordinator 23.12.: a gap is said in the cell itself, so a profit without fees is never taken for the real one.
+        return '<span title="' . esc_attr($title) . '">' . esc_html(ListPage::money($amount)) . '</span>'
+            . ($gaps === [] ? '' : '<br><em>' . esc_html(sprintf(__('provisional, %s', 'taxmod-sales'), implode(', ', $gaps))) . '</em>');
     }
 
     /** The source of the opened row's details (`taxmod_list_details`, D-1147). */

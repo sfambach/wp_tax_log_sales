@@ -41,6 +41,14 @@ final class Sales
         'fields' => ['assembled_revision', 'bare_board_revision', 'board_revisions', 'project_boards', 'item_project', 'posts', 'post_address'],
     ];
 
+    /**
+     * N22 (2.0, provisional): the money of a sale and the price of a sold item, all fields the model has had since the sales
+     * were taken over (Verkäufe, Verkaufte Artikel). Optional: without them the list shows no profit.
+     */
+    public const PROFIT_ROLES = [
+        'fields' => ['sale_total', 'sale_shipping_in', 'sale_postage', 'sale_fees', 'sale_refund', 'item_price'],
+    ];
+
     /** The platform the eBay module writes on its sales; only those read its old stages. */
     public const EBAY = 'ebay';
 

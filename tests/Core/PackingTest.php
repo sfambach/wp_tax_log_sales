@@ -54,7 +54,7 @@ final class PackingTest extends TestCase
         $bundled  = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/roles-live.json'), true);
         $declared = [];
 
-        foreach ([Sales::PACKING_ROLES, Sales::INSTRUCTION_ROLES, \TaxmodSales\Core\Offers::ROLES, \TaxmodSales\Core\Offers::OPTIONAL_ROLES] as $roles) {
+        foreach ([Sales::PACKING_ROLES, Sales::INSTRUCTION_ROLES, Sales::PROFIT_ROLES, \TaxmodSales\Core\Offers::ROLES, \TaxmodSales\Core\Offers::OPTIONAL_ROLES] as $roles) {
             foreach ($roles as $group => $keys) {
                 $declared[$group] = [...($declared[$group] ?? []), ...$keys];
             }
