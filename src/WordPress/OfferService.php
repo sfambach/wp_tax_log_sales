@@ -1234,7 +1234,7 @@ final class OfferService
      * holds or a new one) with the number, the unit the role names (unit_piece for the count, currency_default — Euro — for
      * price and postage; «Geldbetrag» is a unit value too) and no prefix; a plain field the number itself.
      */
-    private function putNumber(int $record, int $field, float $value, string $unitRole): void
+    public function putNumber(int $record, int $field, float $value, string $unitRole): void
     {
         $door   = ModelDoor::shared();
         $s      = $this->roles();
