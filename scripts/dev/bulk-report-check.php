@@ -18,7 +18,6 @@ define('WP_ADMIN', true);
 define('WP_USE_THEMES', false);
 require $root . '/wp-load.php';
 
-use Taxmod\WordPress\Admin\ListPage;
 use TaxmodSales\WordPress\Admin\Bulk;
 use TaxmodSales\WordPress\Admin\SalesPage;
 
@@ -29,7 +28,6 @@ $check = static function (bool $ok, string $what, string $detail = '') use (&$re
 };
 
 wp_set_current_user(1);
-$dialog = method_exists(ListPage::class, 'reportDialog');
 
 // Three chosen, two refused: each() counts them and keeps every reason, not only the first.
 $done = Bulk::each([11, 12, 13], static function (int $id): void {
@@ -47,14 +45,10 @@ $_GET['why'] = '#12: no stock for 12'; // as PHP hands it over: decoded from the
 $html = Bulk::notice();
 $check(str_contains($html, 'notice-error'), 'the count notice stays');
 
-if ($dialog) {
-    $check(str_contains($html, 'V-12 · eBay 27-12') && str_contains($html, 'V-13 · eBay 27-13'), 'the error log names both sales by number', substr(strip_tags($html), 0, 300));
-    $check(str_contains($html, 'no stock for 13'), 'and the reason of the second, not only the first');
-    $check((bool) preg_match('/1 (of|von) 3 (done|erledigt)/', strip_tags($html)), 'the summary counts done of chosen', substr(strip_tags($html), 0, 300));
-    $check(! str_contains(Bulk::notice(), 'V-13'), 'shown once: the next page has no error log');
-} else {
-    $check(! str_contains($html, 'V-13'), 'modeller without reportDialog: notice only, nothing breaks');
-}
+$check(str_contains($html, 'V-12 · eBay 27-12') && str_contains($html, 'V-13 · eBay 27-13'), 'the error log names both sales by number', substr(strip_tags($html), 0, 300));
+$check(str_contains($html, 'no stock for 13'), 'and the reason of the second, not only the first');
+$check((bool) preg_match('/1 (of|von) 3 (done|erledigt)/', strip_tags($html)), 'the summary counts done of chosen', substr(strip_tags($html), 0, 300));
+$check(! str_contains(Bulk::notice(), 'V-13'), 'shown once: the next page has no error log');
 
 // Nothing refused: nothing remembered.
 Bulk::remember('Book: not everything was booked', Bulk::each([21], static fn (int $id): int => $id, static fn (Throwable $e): string => ''), static fn (int $id): array => ['label' => 'V-' . $id, 'url' => '']);
