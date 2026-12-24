@@ -15,6 +15,7 @@ use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\SalesError;
 use TaxmodSales\Core\SoldItem;
 use TaxmodSales\Core\Stage;
+use TaxmodSales\WordPress\Admin\SettingsTab;
 use Taxmod\Core\Exception\ModelDoorRefused;
 
 /**
@@ -821,7 +822,8 @@ final class SalesService
             return $tiles;
         }
 
-        $late = Stage::overdue($open, current_time('Y-m-d'));
+        [$handover, $delivery] = SettingsTab::overdueDays();
+        $late = Stage::overdue($open, current_time('Y-m-d'), $handover, $delivery);
 
         if ($late['handover'] + $late['delivery'] === 0) {
             return $tiles;
@@ -831,12 +833,12 @@ final class SalesService
 
         if ($late['handover'] > 0) {
             /* translators: 1: sales, 2: days */
-            $lines[] = sprintf(__('%1$d not handed over after %2$d days', 'taxmod-sales'), $late['handover'], Stage::HANDOVER_DAYS);
+            $lines[] = sprintf(__('%1$d not handed over after %2$d days', 'taxmod-sales'), $late['handover'], $handover);
         }
 
         if ($late['delivery'] > 0) {
             /* translators: 1: sales, 2: days */
-            $lines[] = sprintf(__('%1$d not delivered after %2$d days', 'taxmod-sales'), $late['delivery'], Stage::DELIVERY_DAYS);
+            $lines[] = sprintf(__('%1$d not delivered after %2$d days', 'taxmod-sales'), $late['delivery'], $delivery);
         }
 
         $tiles[] = [__('Outbound overdue', 'taxmod-sales'), $late['handover'] + $late['delivery'],

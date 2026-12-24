@@ -19,4 +19,11 @@ final class StageOverdueTest extends TestCase
 
         self::assertSame(['handover' => 1, 'delivery' => 1], $late);
     }
+
+    public function testTakesTheDeadlinesGiven(): void
+    {
+        $late = Stage::overdue([1 => [Stage::SOLD, '2026-12-22'], 2 => [Stage::TRANSIT, '2026-12-16']], '2026-12-24', 1, 7);
+
+        self::assertSame(['handover' => 1, 'delivery' => 1], $late);
+    }
 }

@@ -90,22 +90,22 @@ final class Stage
     }
 
     /**
-     * Days after the sale a buyer may wait for the parcel to be handed over (proposal 2026-12-24; eBay asks for dispatch within
-     * a few working days).
+     * Default of the days after the sale a buyer may wait for the parcel to be handed over (2026-12-24; eBay asks for dispatch
+     * within a few working days). The setting «Outbound overdue» changes it.
      */
     public const HANDOVER_DAYS = 3;
 
-    /** Days after the sale a parcel handed over may take to be delivered (proposal 2026-12-24; letters and parcels in Germany). */
+    /** Default of the days after the sale a parcel may take to be delivered (2026-12-24); the same setting changes it. */
     public const DELIVERY_DAYS = 14;
 
     /**
      * Stefan 2026-12-24 «Lieferungen, die zu lange brauchen … getrennt nach Ein- und Ausgang»: the sales not handed over
-     * {@see self::HANDOVER_DAYS} days after the sale, and those handed over but not delivered {@see self::DELIVERY_DAYS} days after it.
+     * $handoverDays after the sale, and those handed over but not delivered $deliveryDays after it.
      *
      * @param array<int|string, array{0: string, 1: string}> $open sale id → [stage, day of the sale Y-m-d]
      * @return array{handover: int, delivery: int}
      */
-    public static function overdue(array $open, string $today): array
+    public static function overdue(array $open, string $today, int $handoverDays = self::HANDOVER_DAYS, int $deliveryDays = self::DELIVERY_DAYS): array
     {
         $late = ['handover' => 0, 'delivery' => 0];
         $before = array_slice(self::ALL, 0, (int) array_search(self::HANDOVER, self::ALL, true));
@@ -117,9 +117,9 @@ final class Stage
 
             $days = (int) round((strtotime($today) - strtotime($day)) / 86400);
 
-            if (in_array($stage, $before, true) && $days > self::HANDOVER_DAYS) {
+            if (in_array($stage, $before, true) && $days > $handoverDays) {
                 $late['handover']++;
-            } elseif (in_array($stage, [self::HANDOVER, self::TRANSIT], true) && $days > self::DELIVERY_DAYS) {
+            } elseif (in_array($stage, [self::HANDOVER, self::TRANSIT], true) && $days > $deliveryDays) {
                 $late['delivery']++;
             }
         }
