@@ -468,21 +468,22 @@ final class StagePage
 
         return ($next === null ? '' : ListPage::iconButton('arrow-right-alt', $on, '', 'do', 'next:' . $id, self::STEP_FORM, $why($on), primary: true))
             . ($previous === null ? '' : ' ' . ListPage::iconButton(ListPage::ICON_UNDO, $back, '', 'do', 'back:' . $id, self::STEP_FORM, $why($back)))
-            . ($sale->stage === Stage::LABEL ? self::shippingLink() : '');
+            . ($sale->stage === Stage::LABEL ? self::shippingLink($sale->id) : '');
     }
 
     /**
      * Nacht-Review 12.12., Nr. 5: «Etikett» says «Porto kaufen und Etikett drucken (Versand)» — the row leads there, where the
-     * Versand module (wp_tax_shipping) is active. Only the way; a sale and its shipment are not joined in the model yet.
+     * Versand module (wp_tax_shipping) is active. 2.0 item 64 (provisional): the way names the sale, so the shipment bought
+     * there names it in «Verkauf» (Sendungen 149000110531, field 149000110532).
      */
-    private static function shippingLink(): string
+    private static function shippingLink(int $sale): string
     {
         if (! class_exists(\TaxmodShipping\WordPress\Plugin::class)) {
             return '';
         }
 
         return ' ' . ListPage::iconButton('cart', __('To shipping: buy postage and print label', 'taxmod-sales'),
-            add_query_arg(['page' => 'taxmod-lager-modul', 'module' => \TaxmodShipping\WordPress\Plugin::SLUG], admin_url('admin.php')));
+            add_query_arg(['page' => 'taxmod-lager-modul', 'module' => \TaxmodShipping\WordPress\Plugin::SLUG, 'sale' => $sale], admin_url('admin.php')));
     }
 
     /**
