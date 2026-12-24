@@ -2,6 +2,7 @@
 
 namespace TaxmodSales\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\ListPage;
 use TaxmodSales\Core\DeliveryNote;
 use TaxmodSales\Core\SalesError;
 use TaxmodSales\WordPress\SalesService;
@@ -43,7 +44,8 @@ final class DeliveryNotePage
     public function handle(): void
     {
         if (! current_user_can(\TaxmodSales\WordPress\SalesRights::SELL)) {
-            wp_die(esc_html__('No permission.', 'taxmod-sales'), '', ['response' => 403]);
+            // D-1254: back to the page with the message in its message field, never a bare error page.
+            ListPage::fail(__('No permission.', 'taxmod-sales'));
         }
 
         check_admin_referer(self::NONCE);
@@ -51,7 +53,7 @@ final class DeliveryNotePage
         try {
             $sale = $this->service->sale(absint($_GET['sale'] ?? 0));
         } catch (SalesError $error) {
-            wp_die(esc_html($error->getMessage()), '', ['response' => 404]);
+            ListPage::fail($error->getMessage());
         }
 
         $materials = array_values(array_filter(array_map(static fn ($item): ?int => $item->material, $sale->items)));

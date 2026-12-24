@@ -129,7 +129,7 @@ final class SalesPage
                 $in = is_array($_POST['manual'] ?? null) ? wp_unslash($_POST['manual']) : [];
                 $this->service->createManual(sanitize_text_field((string) ($in['platform'] ?? '')), sanitize_text_field((string) ($in['buyer'] ?? '')),
                     sanitize_text_field((string) ($in['date'] ?? '')), sanitize_text_field((string) ($in['article'] ?? '')),
-                    (float) str_replace(',', '.', (string) ($in['count'] ?? '0')), is_array($_POST['manual_material'] ?? null) ? wp_unslash($_POST['manual_material']) : []);
+                    (float) (\Taxmod\Core\Renderer\DecimalText::typed((string) ($in['count'] ?? '')) ?? '0'), is_array($_POST['manual_material'] ?? null) ? wp_unslash($_POST['manual_material']) : []);
 
                 return self::back(['tab' => Sale::TO_ASSIGN, 'msg' => 'manual']);
             }
@@ -616,18 +616,14 @@ final class SalesPage
 
         $switch  = self::FORM . '-manual';
         $label   = __('Sale by hand …', 'taxmod-sales');
-        $options = '';
-
-        foreach ($channels as $name) {
-            $options .= '<option value="' . esc_attr($name) . '">' . esc_html($name) . '</option>';
-        }
+        $options = array_combine($channels, $channels);
 
         $field = static fn (string $text, string $control): string => '<p><label>' . esc_html($text) . '<br>' . $control . '</label></p>';
-        $body  = $field(__('Channel', 'taxmod-sales'), '<select name="manual[platform]" form="' . esc_attr(self::FORM) . '">' . $options . '</select>')
+        $body  = $field(__('Channel', 'taxmod-sales'), \Taxmod\WordPress\Draw\SelectMarkup::of('manual[platform]', \Taxmod\WordPress\Draw\SelectMarkup::ordered($options), (string) array_key_first($options), false, self::FORM))
             . $field(__('Buyer', 'taxmod-sales'), ListPage::field(InputKind::Line, 'manual[buyer]', '', ['form' => self::FORM]))
-            . $field(__('Sold on', 'taxmod-sales'), '<input type="date" name="manual[date]" value="' . esc_attr(wp_date('Y-m-d')) . '" form="' . esc_attr(self::FORM) . '">')
+            . $field(__('Sold on', 'taxmod-sales'), ListPage::field(InputKind::Moment, 'manual[date]', (string) wp_date('Y-m-d'), ['note' => 'date', 'form' => self::FORM]))
             . $field(__('Item (as sold)', 'taxmod-sales'), ListPage::field(InputKind::Line, 'manual[article]', '', ['form' => self::FORM]))
-            . $field(__('Count', 'taxmod-sales'), ListPage::field(InputKind::Line, 'manual[count]', '1', ['size' => 6, 'form' => self::FORM]))
+            . $field(__('Count', 'taxmod-sales'), ListPage::field(InputKind::Decimal, 'manual[count]', '1', ['size' => 6, 'form' => self::FORM]))
             . '<div>' . esc_html__('Material', 'taxmod-sales') . $this->service->manualMaterialControl(self::FORM) . '</div>'
             . '<p class="description">' . esc_html__('One sale with one item. It then runs as every sale: assign material, book. Way back: «Remove» at the row while not booked.', 'taxmod-sales') . '</p>';
 
