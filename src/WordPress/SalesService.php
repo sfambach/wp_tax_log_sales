@@ -15,6 +15,7 @@ use TaxmodSales\Core\Sales;
 use TaxmodSales\Core\SalesError;
 use TaxmodSales\Core\SoldItem;
 use TaxmodSales\Core\Stage;
+use TaxmodSales\WordPress\Admin\SettingsTab;
 use Taxmod\Core\Exception\ModelDoorRefused;
 
 /**
@@ -55,6 +56,9 @@ final class SalesService
 
     /** The counts of the stages, for the navigation, which must not read every sale on every admin page (CD-7). */
     public const STAGE_COUNTS = 'taxmod_sales_stage_counts';
+
+    /** The sales not delivered yet, stage and day each, for the cockpit's «outbound overdue» without reading the model. */
+    public const OPEN_SALES = 'taxmod_sales_open_days';
 
     /** @var list<Sale>|null */
     private ?array $sales = null;
@@ -149,6 +153,7 @@ final class SalesService
         $this->sales = Sales::of($s->field(...), $this->modelRecords($s->node('sale')), $this->modelRecords($s->node('sold_item')),
             $this->canStage() ? $s->field('sale_stage') : null, $values, $ebay, $this->packingOfSales());
         set_transient(self::STAGE_COUNTS, Stage::counts($this->sales), DAY_IN_SECONDS);
+        set_transient(self::OPEN_SALES, Stage::open($this->sales), WEEK_IN_SECONDS);
 
         return $this->sales;
     }
@@ -745,6 +750,17 @@ final class SalesService
         $counts[$from] -= count($moved);
         $counts[$to]   += count($moved);
         set_transient(self::STAGE_COUNTS, $counts, DAY_IN_SECONDS);
+        $open = (array) get_transient(self::OPEN_SALES);
+
+        foreach ($moved as $sale) {
+            if ($to === Stage::DELIVERED) {
+                unset($open[$sale->id]);
+            } else {
+                $open[$sale->id] = [$to, $sale->day()];
+            }
+        }
+
+        set_transient(self::OPEN_SALES, $open, WEEK_IN_SECONDS);
         $this->sales = null;
 
         return count($moved);
@@ -794,6 +810,41 @@ final class SalesService
     public function carriedOver(): bool
     {
         return (bool) get_option(self::CARRIED_OVER, false);
+    }
+
+    /** Cockpit tile «Outbound overdue» (filter taxmod_logistics_due_tiles), from the sales read last, without reading the model. */
+    public static function overdueTile(mixed $tiles): array
+    {
+        $tiles = is_array($tiles) ? array_values($tiles) : [];
+        $open  = get_transient(self::OPEN_SALES);
+
+        if (! is_array($open) || ! current_user_can(SalesRights::SELL)) {
+            return $tiles;
+        }
+
+        [$handover, $delivery] = SettingsTab::overdueDays();
+        $late = Stage::overdue($open, current_time('Y-m-d'), $handover, $delivery);
+
+        if ($late['handover'] + $late['delivery'] === 0) {
+            return $tiles;
+        }
+
+        $lines = [];
+
+        if ($late['handover'] > 0) {
+            /* translators: 1: sales, 2: days */
+            $lines[] = sprintf(__('%1$d not handed over after %2$d days', 'taxmod-sales'), $late['handover'], $handover);
+        }
+
+        if ($late['delivery'] > 0) {
+            /* translators: 1: sales, 2: days */
+            $lines[] = sprintf(__('%1$d not delivered after %2$d days', 'taxmod-sales'), $late['delivery'], $delivery);
+        }
+
+        $tiles[] = [__('Outbound overdue', 'taxmod-sales'), $late['handover'] + $late['delivery'],
+            \TaxmodSales\WordPress\Admin\StagePage::url($late['handover'] > 0 ? Stage::SOLD : Stage::TRANSIT), $lines, true];
+
+        return $tiles;
     }
 
     /** @return array<string, int>|null the last counted stages, or null if nothing was counted yet */
