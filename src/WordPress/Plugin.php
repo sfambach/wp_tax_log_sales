@@ -118,6 +118,7 @@ final class Plugin
         add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::SALE_KIND => __('Sale', 'taxmod-sales')]);
         // N2 (2.0): the logistics search finds sales by number «V-<record>», order number, buyer or article.
         add_filter('taxmod_logistics_search', [self::class, 'searchHits'], 10, 2);
+        add_filter('taxmod_logistics_due_tiles', [SalesService::class, 'overdueTile']);
         add_filter('taxmod_scan_links', static fn (mixed $links, mixed $kind, mixed $record): array => (is_array($links) ? $links : [])
             + ($kind === self::SALE_KIND && (int) $record > 0 ? [__('Open sales', 'taxmod-sales') => SalesPage::url(['tab' => 'all'])] : []), 10, 3);
         // Stefan 22.12.: the node «Angebotsbausteine» opens on this module's list of the blocks, before the stock module's whole tree.

@@ -6,6 +6,9 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Outbound overdue' => 'Warenausgang überfällig',
+        '%1$d not handed over after %2$d days' => '%1$d nach %2$d Tagen nicht übergeben',
+        '%1$d not delivered after %2$d days' => '%1$d nach %2$d Tagen nicht zugestellt',
         'List' => 'Einstellen',
         'The ticked prepared offers go live at their channel now. Drafts, listed offers and channels that need a typed address are reported as not done.' => 'Die angehakten vorbereiteten Angebote gehen jetzt bei ihrem Kanal live. Entwürfe, eingestellte Angebote und Kanäle, die eine getippte Adresse brauchen, werden als nicht erledigt gemeldet.',
         'The channel answered without a listing.' => 'Der Kanal hat ohne Angebotsnummer geantwortet.',

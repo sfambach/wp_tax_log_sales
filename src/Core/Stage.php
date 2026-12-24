@@ -88,4 +88,61 @@ final class Stage
 
         return $counts;
     }
+
+    /**
+     * Days after the sale a buyer may wait for the parcel to be handed over (proposal 2026-12-24; eBay asks for dispatch within
+     * a few working days).
+     */
+    public const HANDOVER_DAYS = 3;
+
+    /** Days after the sale a parcel handed over may take to be delivered (proposal 2026-12-24; letters and parcels in Germany). */
+    public const DELIVERY_DAYS = 14;
+
+    /**
+     * Stefan 2026-12-24 «Lieferungen, die zu lange brauchen … getrennt nach Ein- und Ausgang»: the sales not handed over
+     * {@see self::HANDOVER_DAYS} days after the sale, and those handed over but not delivered {@see self::DELIVERY_DAYS} days after it.
+     *
+     * @param array<int|string, array{0: string, 1: string}> $open sale id → [stage, day of the sale Y-m-d]
+     * @return array{handover: int, delivery: int}
+     */
+    public static function overdue(array $open, string $today): array
+    {
+        $late = ['handover' => 0, 'delivery' => 0];
+        $before = array_slice(self::ALL, 0, (int) array_search(self::HANDOVER, self::ALL, true));
+
+        foreach ($open as [$stage, $day]) {
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) !== 1) {
+                continue;
+            }
+
+            $days = (int) round((strtotime($today) - strtotime($day)) / 86400);
+
+            if (in_array($stage, $before, true) && $days > self::HANDOVER_DAYS) {
+                $late['handover']++;
+            } elseif (in_array($stage, [self::HANDOVER, self::TRANSIT], true) && $days > self::DELIVERY_DAYS) {
+                $late['delivery']++;
+            }
+        }
+
+        return $late;
+    }
+
+    /**
+     * The sales still on their way, as {@see self::overdue()} reads them.
+     *
+     * @param list<Sale> $sales
+     * @return array<int, array{0: string, 1: string}>
+     */
+    public static function open(array $sales): array
+    {
+        $open = [];
+
+        foreach ($sales as $sale) {
+            if ($sale->stage !== self::DELIVERED) {
+                $open[$sale->id] = [$sale->stage, $sale->day()];
+            }
+        }
+
+        return $open;
+    }
 }
