@@ -59,7 +59,7 @@ final class DeliveryNotePage
         $materials = array_values(array_filter(array_map(static fn ($item): ?int => $item->material, $sale->items)));
         $names     = $materials === [] ? [] : $this->service->labelsOf($materials);
         $date      = wp_date(get_option('date_format') ?: 'd.m.Y', strtotime($sale->day() !== '' ? $sale->day() : 'now') ?: time());
-        $note      = DeliveryNote::of($sale, self::texts(), $names, (string) $date, self::qr());
+        $note      = DeliveryNote::of($sale, self::texts(), $names, (string) $date, self::qr(), static fn (float $count): string => ListPage::number($count));
 
         nocache_headers();
         header('Content-Type: text/html; charset=utf-8');
@@ -79,16 +79,16 @@ final class DeliveryNotePage
         $rows  = implode('', array_map(static fn (array $item): string => '<tr><td class="taxmod-sales-note-count">' . esc_html($item[0]) . '</td><td>' . esc_html($item[1]) . '</td></tr>', $note['items']));
         $css   = plugins_url('assets/delivery-note.css', dirname(__DIR__, 3) . '/wp_tax_log_sales.php');
 
-        return '<!DOCTYPE html><html lang="' . esc_attr(get_bloginfo('language')) . '"><head><meta charset="utf-8"><title>' . esc_html(sprintf(__('Delivery note %s', 'taxmod-sales'), $note['title'])) . '</title>'
+        return '<!DOCTYPE html><html lang="' . esc_attr(get_bloginfo('language')) . '"><head><meta charset="utf-8"><title>' . esc_html(sprintf(__('Delivery note %s', 'taxmod-sales'), $note['title'])) . '</title>' // S5: print sheet, its own document
             . '<link rel="stylesheet" href="' . esc_url($css) . '"></head><body class="taxmod-sales-note">'
-            . '<p class="taxmod-sales-note-bar"><button type="button" data-taxmod-sales-print>' . esc_html__('Print', 'taxmod-sales') . '</button></p>'
+            . '<p class="taxmod-sales-note-bar"><button type="button" data-taxmod-sales-print>' . esc_html__('Print', 'taxmod-sales') . '</button></p>' // S5: print sheet, its own document
             . '<div class="taxmod-sales-note-head"><div><p class="taxmod-sales-note-sender">' . $lines($note['sender']) . '</p><p>' . esc_html($note['buyer']) . '</p></div>'
             . '<dl>' . implode('', array_map(static fn (array $f): string => '<dt>' . esc_html($facts[$f[0]] ?? $f[0]) . '</dt><dd>' . esc_html($f[1]) . '</dd>', $note['facts'])) . '</dl></div>'
-            . '<h1>' . esc_html__('Delivery note', 'taxmod-sales') . '</h1>'
-            . '<table><thead><tr><th class="taxmod-sales-note-count">' . esc_html__('Qty', 'taxmod-sales') . '</th><th>' . esc_html__('Item', 'taxmod-sales') . '</th></tr></thead><tbody>' . $rows . '</tbody></table>'
+            . '<h1>' . esc_html__('Delivery note', 'taxmod-sales') . '</h1>' // S5: print sheet, its own document
+            . '<table><thead><tr><th class="taxmod-sales-note-count">' . esc_html__('Qty', 'taxmod-sales') . '</th><th>' . esc_html__('Item', 'taxmod-sales') . '</th></tr></thead><tbody>' . $rows . '</tbody></table>' // S5: print sheet, its own document
             . '<div class="taxmod-sales-note-foot"><p>' . $lines($note['text']) . '</p>'
             . ($note['qr'] === '' ? '' : '<div class="taxmod-sales-note-qr">' . $note['qr'] . '<br><small>' . esc_html($note['link']) . '</small></div>') . '</div>'
-            . '<script src="' . esc_url(plugins_url('assets/delivery-note.js', dirname(__DIR__, 3) . '/wp_tax_log_sales.php')) . '"></script></body></html>';
+            . '<script src="' . esc_url(plugins_url('assets/delivery-note.js', dirname(__DIR__, 3) . '/wp_tax_log_sales.php')) . '"></script></body></html>'; // S5: print sheet, its own document
     }
 
     /** The labels module draws the QR code; without it the note has none. @return \Closure(string): string|null */
