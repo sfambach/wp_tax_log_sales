@@ -40,6 +40,9 @@ final class StagePage
     /** The overview over every stage (D-1611): no stage of the process, a view of this page — never stored at a sale. */
     public const ALL = 'all';
 
+    /** The filter of «Alle» that shows only the sales of the cockpit tile «Outbound overdue». */
+    public const OVERDUE = 'overdue';
+
     public const NONCE = 'taxmod_sales_stage';
     private const FORM = 'taxmod-sales-stage-bulk';
     private const STEP_FORM = 'taxmod-sales-stage-step';
@@ -59,7 +62,8 @@ final class StagePage
 
     public function render(): string
     {
-        $name    = $this->stage === self::ALL ? __('All stages', 'taxmod-sales') : self::names()[$this->stage];
+        $late    = $this->stage === self::ALL && sanitize_key((string) ($_GET['filter'] ?? '')) === self::OVERDUE;
+        $name    = $late ? __('Outbound overdue', 'taxmod-sales') : ($this->stage === self::ALL ? __('All stages', 'taxmod-sales') : self::names()[$this->stage]);
         // Stefan 21.12. (G23): the page kind «list», not the old parts.
         $page    = fn (string $html, string $bar = '', ?int $count = null): string => Screen::list(
             /* translators: 1: stage, 2: number of sales in it */
@@ -81,6 +85,12 @@ final class StagePage
         $counts = Stage::counts($sales);
         $bar    = self::bar($counts, $this->stage);
         $shown  = array_values(array_filter($sales, fn (Sale $sale): bool => $this->stage === self::ALL || $sale->stage === $this->stage));
+
+        if ($late) {
+            [$handover, $delivery] = SettingsTab::overdueDays();
+            $ids   = Stage::lateIds(Stage::open($sales), current_time('Y-m-d'), $handover, $delivery);
+            $shown = array_values(array_filter($shown, static fn (Sale $sale): bool => in_array($sale->id, $ids, true)));
+        }
 
         // Stefan 20.11. 19:52 «das zugestellt könnte in den seiten kopf noch integriert werden»: the stage and its count are the page's
         // own heading, no second head above the list.
@@ -605,8 +615,9 @@ final class StagePage
         };
     }
 
-    public static function url(string $stage): string
+    /** @param array<string, string> $args more of the address, e.g. ['filter' => self::OVERDUE] on «Alle» */
+    public static function url(string $stage, array $args = []): string
     {
-        return add_query_arg(['page' => 'taxmod-lager-modul', 'module' => self::slug($stage)], admin_url('admin.php'));
+        return add_query_arg(['page' => 'taxmod-lager-modul', 'module' => self::slug($stage)] + $args, admin_url('admin.php'));
     }
 }

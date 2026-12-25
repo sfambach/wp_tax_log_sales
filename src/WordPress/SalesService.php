@@ -842,7 +842,7 @@ final class SalesService
         }
 
         $tiles[] = [__('Outbound overdue', 'taxmod-sales'), $late['handover'] + $late['delivery'],
-            \TaxmodSales\WordPress\Admin\StagePage::url($late['handover'] > 0 ? Stage::SOLD : Stage::TRANSIT), $lines, true];
+            \TaxmodSales\WordPress\Admin\StagePage::url(\TaxmodSales\WordPress\Admin\StagePage::ALL, ['filter' => \TaxmodSales\WordPress\Admin\StagePage::OVERDUE]), $lines, true];
 
         return $tiles;
     }

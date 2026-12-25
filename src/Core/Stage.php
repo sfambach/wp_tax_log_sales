@@ -108,23 +108,52 @@ final class Stage
     public static function overdue(array $open, string $today, int $handoverDays = self::HANDOVER_DAYS, int $deliveryDays = self::DELIVERY_DAYS): array
     {
         $late = ['handover' => 0, 'delivery' => 0];
-        $before = array_slice(self::ALL, 0, (int) array_search(self::HANDOVER, self::ALL, true));
 
         foreach ($open as [$stage, $day]) {
-            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) !== 1) {
-                continue;
-            }
+            $kind = self::lateness($stage, $day, $today, $handoverDays, $deliveryDays);
 
-            $days = (int) round((strtotime($today) - strtotime($day)) / 86400);
-
-            if (in_array($stage, $before, true) && $days > $handoverDays) {
-                $late['handover']++;
-            } elseif (in_array($stage, [self::HANDOVER, self::TRANSIT], true) && $days > $deliveryDays) {
-                $late['delivery']++;
+            if ($kind !== null) {
+                $late[$kind]++;
             }
         }
 
         return $late;
+    }
+
+    /**
+     * The ids of the sales {@see self::overdue()} counts: what the tile's link shows (Gesamttest 1.9.1, Hinweis B).
+     *
+     * @param array<int|string, array{0: string, 1: string}> $open sale id → [stage, day of the sale Y-m-d]
+     * @return list<int>
+     */
+    public static function lateIds(array $open, string $today, int $handoverDays = self::HANDOVER_DAYS, int $deliveryDays = self::DELIVERY_DAYS): array
+    {
+        $ids = [];
+
+        foreach ($open as $id => [$stage, $day]) {
+            if (self::lateness($stage, $day, $today, $handoverDays, $deliveryDays) !== null) {
+                $ids[] = (int) $id;
+            }
+        }
+
+        return $ids;
+    }
+
+    /** «handover» before the parcel left, «delivery» after, null when the sale is in time or has no day. */
+    private static function lateness(string $stage, string $day, string $today, int $handoverDays, int $deliveryDays): ?string
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) !== 1) {
+            return null;
+        }
+
+        $days   = (int) round((strtotime($today) - strtotime($day)) / 86400);
+        $before = array_slice(self::ALL, 0, (int) array_search(self::HANDOVER, self::ALL, true));
+
+        if (in_array($stage, $before, true)) {
+            return $days > $handoverDays ? 'handover' : null;
+        }
+
+        return in_array($stage, [self::HANDOVER, self::TRANSIT], true) && $days > $deliveryDays ? 'delivery' : null;
     }
 
     /**
