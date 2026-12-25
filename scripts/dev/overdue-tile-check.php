@@ -18,6 +18,7 @@ if ($root === '' || ! is_readable($root . '/wp-load.php')) {
 
 define('WP_USE_THEMES', false);
 require $root . '/wp-load.php';
+require_once ABSPATH . 'wp-admin/includes/template.php';
 
 $modeller = getenv('TAXMOD_ROOT') ?: WP_PLUGIN_DIR . '/wp-taxonomy-modeler';
 require $modeller . '/scripts/dev/lib/no-write.php';
