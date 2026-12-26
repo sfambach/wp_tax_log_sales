@@ -32,4 +32,13 @@ final class DeliveryNoteTest extends TestCase
 
         self::assertSame('', DeliveryNote::of($sale, ['sender' => '', 'text' => '', 'link' => 'javascript:alert(1)'], [], '1.1.2027', static fn (): string => '<svg></svg>')['qr']);
     }
+
+    #[Test]
+    public function a_quantity_says_its_unit_where_the_stock_names_one(): void
+    {
+        $sale = new Sale(7, '1', 'eBay', 'B', '2026-12-20', [new SoldItem(1, 'Cable', 1.5, 501, null), new SoldItem(2, 'Spare fuse', 2.0, null, null)]);
+        $note = DeliveryNote::of($sale, ['sender' => '', 'text' => '', 'link' => ''], [501 => 'Cable'], '1.1.2027', null, null, [501 => 'm']);
+
+        self::assertSame([['1,5 m', 'Cable'], ['2', 'Spare fuse']], $note['items']);
+    }
 }
