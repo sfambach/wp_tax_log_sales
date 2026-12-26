@@ -59,7 +59,10 @@ final class DeliveryNotePage
         $materials = array_values(array_filter(array_map(static fn ($item): ?int => $item->material, $sale->items)));
         $names     = $materials === [] ? [] : $this->service->labelsOf($materials);
         $date      = wp_date(get_option('date_format') ?: 'd.m.Y', strtotime($sale->day() !== '' ? $sale->day() : 'now') ?: time());
-        $note      = DeliveryNote::of($sale, self::texts(), $names, (string) $date, self::qr(), static fn (float $count): string => ListPage::number($count));
+        // R9 (Earth 26.12.): the quantity says its unit, read from the stock in one call (D-1298: «Stück» where none is set).
+        $units     = $materials === [] || ! has_filter('taxmod_stock_units_of') ? null : apply_filters('taxmod_stock_units_of', null, ['things' => $materials]);
+        $note      = DeliveryNote::of($sale, self::texts(), $names, (string) $date, self::qr(), static fn (float $count): string => ListPage::number($count),
+            is_array($units) ? array_map('strval', $units) : []);
 
         nocache_headers();
         header('Content-Type: text/html; charset=utf-8');
