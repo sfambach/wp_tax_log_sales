@@ -330,5 +330,13 @@ return [
         'All sales with late recording' => 'Alle Verkäufe mit Nacherfassung',
         'Book sale %s? Every item leaves a stock lot; without stock it is refused.' => 'Verkauf %s buchen? Jeder Artikel geht aus einem Bestandsposten ab; ohne Bestand wird abgelehnt.',
         'A sale is booked when every item has a material and has left a stock lot. Without stock it is refused; only sales before 20.12.2026 still record missing stock at the sale date (D-1260, D-1800).' => 'Ein Verkauf ist gebucht, wenn jeder Artikel ein Material hat und aus einem Bestandsposten abgegangen ist. Ohne Bestand wird abgelehnt; nur Verkäufe vor dem 20.12.2026 werden zum Verkaufsdatum nacherfasst (D-1260, D-1800).',
+        'From the eBay order: %s' => 'Aus der eBay-Bestellung: %s',
+        'What the buyer chose; for a sale without eBay choose it here.' => 'Was der Käufer gewählt hat; bei einem Verkauf ohne eBay hier wählen.',
+        'Shipping methods' => 'Versandarten',
+        'Shipping method' => 'Versandart',
+        'Save shipping method' => 'Versandart speichern',
+        'Clear shipping method' => 'Versandart leeren',
+        'Shipping method: %s' => 'Versandart: %s',
+        'from eBay' => 'aus eBay',
     ],
 ];

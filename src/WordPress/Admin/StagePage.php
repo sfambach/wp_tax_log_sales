@@ -209,6 +209,9 @@ final class StagePage
                 // Shop S2: the size class chosen in the dialog, or 0 to empty it again.
                 'size'   => $this->service->setSize($sale, absint($_POST['size_class'] ?? 0)),
                 'unsize' => $this->service->setSize($sale, 0),
+                // 2.0 G4: the shipping method chosen in the dialog, or 0 to empty it again.
+                'method'   => $this->service->setMethod($sale, absint($_POST['shipping_method'] ?? 0)),
+                'unmethod' => $this->service->setMethod($sale, 0),
                 default => ListPage::fail(__('Unknown action.', 'taxmod-sales')),
             };
         } catch (SalesError $error) {
@@ -223,7 +226,7 @@ final class StagePage
      * @param list<Sale>          $sales  all sales, for the proposal
      * @param array<int, string>  $labels material → label
      */
-    private function packingCell(Sale $sale, array $sales, array $labels, ?array $size = null): string
+    private function packingCell(Sale $sale, array $sales, array $labels, ?array $size = null, ?array $method = null): string
     {
         $form  = 'taxmod-sales-pack-' . $sale->id;
         // Nacht-Review 12.12., Nr. 6 (D-1680): the packaging material is a link to that material.
@@ -241,8 +244,10 @@ final class StagePage
             // browser closes the <p> at the first <div> and with it the dialog's spans, so «Add» fell out of the panel under the
             // chooser's shade and could not be clicked. A <div> holds them.
             . '<div class="taxmod-sales-pack-controls">' . $this->service->packingControls($form) . '</div>'
-            . $this->sizeRows($sale, $size, $form);
+            . $this->sizeRows($sale, $size, $form)
+            . $this->methodRows($sale, $method, $form);
         $shown .= $size === null || $size['chosen'] === 0 ? '' : ($shown === '' ? '' : '<br>') . esc_html(sprintf(__('Size class: %s', 'taxmod-sales'), $this->sizeName($sale, $size['chosen'])));
+        $shown .= $this->methodText($method) === '' ? '' : ($shown === '' ? '' : '<br>') . $this->methodText($method);
 
         return ($shown === '' ? '' : $shown . '<br>') . ListPage::dialogAction('taxmod-sales-pack-dialog-' . $sale->id, __('Pack …', 'taxmod-sales'),
             /* translators: %s: the sale's number */
@@ -278,6 +283,47 @@ final class StagePage
             . '<p>' . ListPage::field(\Taxmod\Core\Description\InputKind::Choice, 'size_class', (string) $taken, ['choices' => $classes, 'form' => $form, 'label' => __('Size class', 'taxmod-sales')]) . ' '
             . ListPage::button(__('Confirm size class', 'taxmod-sales'), '', false, 'packing_do', 'size:' . $sale->id, $form)
             . ($size['chosen'] > 0 ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Clear size class', 'taxmod-sales'), '', 'packing_do', 'unsize:' . $sale->id, $form) : '') . '</p>';
+    }
+
+    /**
+     * 2.0 G4 (Stefan 27.12.): the shipping method in the packing dialog — what the buyer took at eBay preselected, his choice
+     * saved at the sale; «Leeren» takes it back. The Versand module reads it for «Porto kaufen».
+     *
+     * @param array{chosen: int, ebay: int}|null $method
+     */
+    private function methodRows(Sale $sale, ?array $method, string $form): string
+    {
+        $names = $method === null ? [] : $this->service->methodNames();
+
+        if ($names === []) {
+            return '';
+        }
+
+        $taken = $method['chosen'] > 0 ? $method['chosen'] : $method['ebay'];
+        $hint  = $method['ebay'] > 0
+            ? sprintf(__('From the eBay order: %s', 'taxmod-sales'), $names[$method['ebay']] ?? '#' . $method['ebay'])
+            : __('What the buyer chose; for a sale without eBay choose it here.', 'taxmod-sales');
+        $tree  = [['depth' => 0, 'name' => __('Shipping methods', 'taxmod-sales'), 'records' => $names, 'node' => 0]];
+
+        return '<h4>' . esc_html__('Shipping method', 'taxmod-sales') . '</h4><p class="description">' . esc_html($hint) . '</p>'
+            . '<div class="taxmod-sales-pack-controls">' . RecordPick::field('shipping_method', $tree, $taken > 0 ? $taken : null, $form, true, __('Shipping method', 'taxmod-sales')) . '</div>'
+            . '<p>' . ListPage::button(__('Save shipping method', 'taxmod-sales'), '', false, 'packing_do', 'method:' . $sale->id, $form)
+            . ($method['chosen'] > 0 ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Clear shipping method', 'taxmod-sales'), '', 'packing_do', 'unmethod:' . $sale->id, $form) : '') . '</p>';
+    }
+
+    /** @param array{chosen: int, ebay: int}|null $method «Versandart: …» for the row, '' without one. */
+    private function methodText(?array $method): string
+    {
+        $id = $method === null ? 0 : ($method['chosen'] > 0 ? $method['chosen'] : $method['ebay']);
+
+        if ($id === 0) {
+            return '';
+        }
+
+        $name = $this->service->methodNames()[$id] ?? '#' . $id;
+
+        return esc_html(sprintf(__('Shipping method: %s', 'taxmod-sales'), $name))
+            . ($method['chosen'] > 0 ? '' : ' <span class="description">(' . esc_html__('from eBay', 'taxmod-sales') . ')</span>');
     }
 
     /** @var array<int, array<int, string>> sale → its classes, read once */
@@ -336,6 +382,8 @@ final class StagePage
         $packing  = $this->stage === Stage::PACK && $this->service->canPack();
         [$every, $packLabels] = $packing ? $this->packingLabels($shown) : [[], []];
         $sizes    = $packing ? $this->service->sizesOf($shown) : [];
+        // 2.0 G4: the shipping method at «Packen» (chosen there) and at «Etikett» (shown beside the way to shipping).
+        $methods  = $packing || $this->stage === Stage::LABEL ? $this->service->methodsOf($shown) : [];
 
         // D-1653: what the boards of a material are delivered without, from their build orders — a hint for the packer and the listing.
         $without  = $this->service->notSuppliedOf($shown);
@@ -344,13 +392,16 @@ final class StagePage
             $items = implode('<br>', array_map(fn (SoldItem $item): string => esc_html(ListPage::number($item->count, 2) . ' × ') . SalesPage::itemName($item)
                 . ($free === null ? '' : $this->lies($item, $free, $labels))
                 . ($item->material === null || ! isset($without[$item->material]) ? '' : '<br><span class="description"><strong>' . esc_html(implode(' · ', $without[$item->material])) . '</strong></span>'), $sale->items));
+            $method = $this->stage === Stage::LABEL ? $this->methodText($methods[$sale->id] ?? null) : '';
+            $items .= $method === '' ? '' : '<br>' . $method;
 
             $rows .= ListPage::row(self::FORM, (string) $sale->id, [
                 SalesPage::saleCell($sale),
                 ListPage::dateCell($sale->day()),
                 esc_html($sale->buyer),
                 $items,
-                ...($packing ? [$this->packingCell($sale, $every, $packLabels, $this->service->canSize() ? ($sizes[$sale->id] ?? ['chosen' => 0, 'suggested' => 0]) : null)] : []),
+                ...($packing ? [$this->packingCell($sale, $every, $packLabels, $this->service->canSize() ? ($sizes[$sale->id] ?? ['chosen' => 0, 'suggested' => 0]) : null,
+                    $this->service->canMethod() ? ($methods[$sale->id] ?? ['chosen' => 0, 'ebay' => 0]) : null)] : []),
                 ...($all ? [Link::to(self::url($sale->stage), $names[$sale->stage])] : []),
             ], $this->stepButtons($sale, $all ? Stage::previous($sale->stage) : $previous, $all ? Stage::next($sale->stage) : $next, $locked)
                 . ($sale->stage === Stage::SOLD ? ' ' . $sales->wayBack($sale, $this->stage) : ''),

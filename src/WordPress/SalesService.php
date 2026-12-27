@@ -487,6 +487,111 @@ final class SalesService
         ]]]);
     }
 
+    /** 2.0 G4: the Versand module asks a sale's shipping method here: `apply_filters(SALE_METHOD, 0, $sale)` → method id or 0. */
+    public const SALE_METHOD = 'taxmod_sales_shipping_method';
+
+    /** 2.0 G4: the eBay module's service code of an order it still lists as open, `apply_filters(EBAY_SERVICE, '', $orderId)`. */
+    public const EBAY_SERVICE = 'taxmod_ebay_order_service';
+
+    /** 2.0 G4: the Versand module's method of an eBay service code, `apply_filters(METHOD_OF_SERVICE, 0, $code)`. */
+    public const METHOD_OF_SERVICE = 'taxmod_shipping_method_of_service';
+
+    /** 2.0 G4: whether a sale's shipping method can be chosen (the field at the sale, the Versand module's methods). */
+    public function canMethod(): bool
+    {
+        return $this->roles()->find('fields', 'sale_shipping_method') !== null && has_filter(OfferService::SHIPPING_METHODS);
+    }
+
+    /** @var array<int, string>|null */
+    private ?array $methodNames = null;
+
+    /** @return array<int, string> the Versand module's shipping methods, id → name with today's postage */
+    public function methodNames(): array
+    {
+        if ($this->methodNames !== null) {
+            return $this->methodNames;
+        }
+
+        $names = [];
+
+        foreach ((array) apply_filters(OfferService::SHIPPING_METHODS, null, []) as $method) {
+            if (is_array($method) && (int) ($method['id'] ?? 0) > 0) {
+                $price                        = $method['price'] ?? null;
+                $names[(int) $method['id']] = (string) ($method['name'] ?? '') . (is_numeric($price) ? ' (' . \Taxmod\WordPress\Admin\ListPage::money((float) $price) . ')' : '');
+            }
+        }
+
+        return $this->methodNames = $names;
+    }
+
+    /**
+     * The shipping method of each sale, one read for all (CD-7): the one chosen, and for a sale from eBay without one the method
+     * of the service the buyer took (only while the eBay module still lists the order as open; nothing is asked of eBay here).
+     *
+     * @param list<Sale> $sales
+     * @return array<int, array{chosen: int, ebay: int}>
+     */
+    public function methodsOf(array $sales): array
+    {
+        if (! $this->canMethod() || $sales === []) {
+            return [];
+        }
+
+        $field  = $this->roles()->field('sale_shipping_method');
+        $values = $this->modelValuesOf(array_map(static fn (Sale $sale): int => $sale->id, $sales));
+        $out    = [];
+
+        foreach ($sales as $sale) {
+            $chosen         = (int) (($values[$sale->id] ?? [])[$field][0] ?? 0);
+            $out[$sale->id] = ['chosen' => $chosen, 'ebay' => $chosen > 0 ? 0 : $this->ebayMethod($sale)];
+        }
+
+        return $out;
+    }
+
+    /** The shipping method of one sale: the one chosen, else eBay's; 0 for none. */
+    public function methodOf(int $saleId): int
+    {
+        try {
+            $sale = $this->sale($saleId);
+        } catch (SalesError) {
+            return 0;
+        }
+
+        $method = $this->methodsOf([$sale])[$saleId] ?? ['chosen' => 0, 'ebay' => 0];
+
+        return $method['chosen'] > 0 ? $method['chosen'] : $method['ebay'];
+    }
+
+    private function ebayMethod(Sale $sale): int
+    {
+        if (strtolower($sale->platform) !== Sales::EBAY || ! has_filter(self::EBAY_SERVICE)) {
+            return 0;
+        }
+
+        $service = apply_filters(self::EBAY_SERVICE, '', $sale->number);
+
+        return is_string($service) && $service !== '' ? absint(apply_filters(self::METHOD_OF_SERVICE, 0, $service)) : 0;
+    }
+
+    /** 2.0 G4: sets the shipping method of a sale, one act; 0 empties it again (the way back, D-1611). */
+    public function setMethod(int $saleId, int $method): void
+    {
+        $this->sale($saleId);
+
+        if (! $this->canMethod()) {
+            throw SalesError::noPackingModel();
+        }
+
+        if ($method > 0 && ! isset($this->methodNames()[$method])) {
+            throw SalesError::nothingChosen();
+        }
+
+        $this->modelWrite([['op' => 'set_values', 'record' => (string) $saleId, 'values' => [
+            (string) $this->roles()->field('sale_shipping_method') => $method > 0 ? (string) $method : '',
+        ]]]);
+    }
+
     public function canPack(): bool
     {
         $s = $this->roles();
