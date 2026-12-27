@@ -48,6 +48,10 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
 - **Größenklasse beim Packen (Shop S2)**: in the packing dialog the Versand module's proposal (`taxmod_shipping_size_class_suggest`,
   from the items' materials) is preselected; «Größenklasse bestätigen» writes the class chosen and the proposal of now to the
   sale (roles `sale_size_class`, `sale_size_suggested`, optional) — the deviations are there to be evaluated; «leeren» takes it back.
+- **Versandart (2.0 G4, Stefan 27.12.)**: in the packing dialog the sale's shipping method is chosen from the Versand module's
+  «Versandarten» (`taxmod_shipping_methods`) and kept at the sale (role `sale_shipping_method`, optional); a sale from eBay is
+  preset with the method of the service the buyer took (`taxmod_ebay_order_service` → `taxmod_shipping_method_of_service`).
+  «Etikett» shows it; the Versand module reads it through `taxmod_sales_shipping_method` for «Porto kaufen». «Leeren» takes it back.
 - **Kanäle (Shop S2)**: an offer's channel is a strategy (`TaxmodSales\Core\Channel\Channel`). The offer names it in its
   field «Kanal» (role `offer_channel`, a company like at the sale, D-1487; none = eBay); the company's name picks the channel.
   - Channel plugins register in `taxmod_sales_channels`: a `Channel` object, or an array `['label' => 'eBay', 'prefix' =>

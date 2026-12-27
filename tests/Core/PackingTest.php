@@ -48,13 +48,13 @@ final class PackingTest extends TestCase
         self::assertSame([], Packing::suggest($sales, self::sale(4, 999, [])));
     }
 
-    /** Since D-1690 the file also brings the instruction roles, since Shop S2 the offers' roles (live ids, Prüftor 06.12.). */
+    /** Since D-1690 the file also brings the instruction roles, since Shop S2 the offers' roles (live ids, Prüftor 06.12.), since 2.0 G4 the shipping method. */
     public function testTheBundledRolesAreDeclared(): void
     {
         $bundled  = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/roles-live.json'), true);
         $declared = [];
 
-        foreach ([Sales::PACKING_ROLES, Sales::INSTRUCTION_ROLES, Sales::PROFIT_ROLES, \TaxmodSales\Core\Offers::ROLES, \TaxmodSales\Core\Offers::OPTIONAL_ROLES] as $roles) {
+        foreach ([Sales::PACKING_ROLES, Sales::METHOD_ROLES, Sales::INSTRUCTION_ROLES, Sales::PROFIT_ROLES, \TaxmodSales\Core\Offers::ROLES, \TaxmodSales\Core\Offers::OPTIONAL_ROLES] as $roles) {
             foreach ($roles as $group => $keys) {
                 $declared[$group] = [...($declared[$group] ?? []), ...$keys];
             }

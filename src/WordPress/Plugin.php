@@ -101,7 +101,7 @@ final class Plugin
 
             // D-1528: the stage field comes with a model change; until then the stages are only read. D-1618: the packaging likewise; D-1690 the instructions.
             // INF-074: the offers and their standard texts, likewise optional until the model change is in.
-            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES, Sales::SIZE_ROLES, Sales::INSTRUCTION_ROLES, Sales::PROFIT_ROLES, Offers::ROLES, Offers::OPTIONAL_ROLES] as $optional) {
+            foreach ([Sales::STAGE_ROLES, Sales::PACKING_ROLES, Sales::SIZE_ROLES, Sales::METHOD_ROLES, Sales::INSTRUCTION_ROLES, Sales::PROFIT_ROLES, Offers::ROLES, Offers::OPTIONAL_ROLES] as $optional) {
                 foreach ($optional as $group => $keys) {
                     foreach ($keys as $key) {
                         $roles[] = ['module' => self::ROLE_MODULE, 'group' => $group, 'key' => $key, 'required' => false];
@@ -231,6 +231,10 @@ final class Plugin
         });
 
         // Shop S2: the postage scale, kept with the offers' defaults, for any channel that sets combined shipping.
+        // 2.0 G4: the shipping method of a sale for the Versand module — the one chosen, else eBay's of the order; 0 for none.
+        add_filter(SalesService::SALE_METHOD, static fn (mixed $previous, mixed $sale = 0): mixed => is_int($previous) && $previous > 0
+            ? $previous
+            : (($service = new SalesService())->canMethod() ? $service->methodOf(absint($sale)) : 0), 10, 2);
         add_filter(self::POSTAGE_SCALE, static function (mixed $previous): mixed {
             if (is_array($previous)) {
                 return $previous;

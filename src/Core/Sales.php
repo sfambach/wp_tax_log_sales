@@ -28,6 +28,11 @@ final class Sales
         'fields' => ['sale_size_class', 'sale_size_suggested'],
     ];
 
+    /** 2.0 G4 (Stefan 27.12.): the shipping method of a sale (a record of the Versand module's «Versandarten»), optional. */
+    public const METHOD_ROLES = [
+        'fields' => ['sale_shipping_method'],
+    ];
+
     public const PACKING_ROLES = [
         'nodes'  => ['packing_line'],
         'fields' => ['sale_packing', 'packing_part', 'packing_count'],
