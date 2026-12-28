@@ -106,7 +106,8 @@ $made = $acts($since);
 check('price and text are one act', count($made) === 1 && $made[0] > 0, implode(',', $made));
 
 echo "\n== text changed by hand ==\n";
-$mine = $fresh()->offer($o2)->text . "\nMein eigener Satz.";
+// The sample field is one-line text (live it is multi-line), so the own words go on the same line.
+$mine = $fresh()->offer($o2)->text . " Mein eigener Satz.";
 $fresh()->save($o2, [$field => $mine]);
 $since = $last();
 $fresh()->save($o2, [$price => '4', $field => $mine]);
