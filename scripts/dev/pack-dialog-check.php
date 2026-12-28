@@ -213,15 +213,14 @@ check('«Zeile entfernen» takes the line off again (way back)', $dropped === 'a
 echo "\n== Verbrauch bei «Übergeben» ==\n";
 [$material, $box] = [$pieces((int) $refs['m1']), $pieces((int) $refs['k1'])];
 $moved = $why(static function () use ($sid): void {
-    (new SalesService())->moveStage([$sid], Stage::PACK, Stage::LABEL);
-    (new SalesService())->moveStage([$sid], Stage::LABEL, Stage::HANDOVER);
+    (new SalesService())->moveStage([$sid], Stage::PACK, Stage::TRANSIT);
 });
-check('the sale goes on to «Übergeben»', $moved === 'accepted' && (new SalesService())->sale($sid)->stage === Stage::HANDOVER, $moved);
+check('«Übergeben» moves the sale on to «Unterwegs»', $moved === 'accepted' && (new SalesService())->sale($sid)->stage === Stage::TRANSIT, $moved);
 check('the goods issue takes the item and the packaging along (−1 each)', $pieces((int) $refs['m1']) === $material - 1.0 && $pieces((int) $refs['k1']) === $box - 1.0,
     'material ' . $material . '→' . $pieces((int) $refs['m1']) . ', packaging ' . $box . '→' . $pieces((int) $refs['k1']));
 
-$back = $why(static fn () => (new SalesService())->moveStage([$sid], Stage::HANDOVER, Stage::LABEL));
-check('one stage back undoes the goods issue: item and packaging are back', $back === 'accepted' && $pieces((int) $refs['m1']) === $material && $pieces((int) $refs['k1']) === $box,
+$back = $why(static fn () => (new SalesService())->moveStage([$sid], Stage::TRANSIT, Stage::PACK));
+check('back to «Packen» undoes the goods issue: item and packaging are back', $back === 'accepted' && $pieces((int) $refs['m1']) === $material && $pieces((int) $refs['k1']) === $box,
     $back . ' material ' . $pieces((int) $refs['m1']) . ', packaging ' . $pieces((int) $refs['k1']));
 
 echo "\n== Ablehnungen ==\n";

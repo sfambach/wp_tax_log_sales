@@ -42,6 +42,12 @@ final class SalesService
     public const LOT_PRICES = 'taxmod_stock_lot_prices';
     public const CANCEL_SALE = 'taxmod_stock_cancel_sale';
 
+    /**
+     * Stefan 28.12.2026: fired after «Übergeben» moved sales from «Packen» to «Unterwegs» (stock already issued), with their ids —
+     * a channel module tells its platform the parcel is on its way (eBay: tracking number and carrier).
+     */
+    public const HANDED_OVER = 'taxmod_sales_handed_over';
+
     /** D-1528 (Etappe 2): where things lie free, the pick into a box and its taking back, the places of a function. */
     public const PLACES_OF = 'taxmod_stock_places_of';
     public const BOOK_PICK = 'taxmod_stock_book_pick';
@@ -728,7 +734,7 @@ final class SalesService
 
         $sale = $this->sale($saleId);
 
-        if ($sale->stage !== Stage::PACK) {
+        if (Stage::step($sale->stage) !== Stage::PACK) {
             throw SalesError::notPackable($sale->number);
         }
 
@@ -826,17 +832,19 @@ final class SalesService
         }
 
         $s     = $this->roles();
-        $moved = array_values(array_filter($this->sales(), static fn (Sale $sale): bool => in_array($sale->id, $ids, true) && $sale->stage === $from));
+        $moved = array_values(array_filter($this->sales(), static fn (Sale $sale): bool => in_array($sale->id, $ids, true) && Stage::step($sale->stage) === $from));
 
         if ($moved === []) {
             return 0;
         }
 
         $counts = Stage::counts($this->sales());
-        // E28 (Stefan 18.12.): the stock leaves at «Übergeben» — a sale not booked yet is booked in the same act; the way back
-        // from «Übergeben» cancels its booking (D-1611), so «at least Übergeben» always means «booked».
-        $book   = $to === Stage::HANDOVER && $this->canBook() ? array_values(array_filter($moved, static fn (Sale $sale): bool => self::hasUnbooked($sale))) : [];
-        $cancel = $from === Stage::HANDOVER && Stage::previous($from) === $to && has_filter(self::CANCEL_SALE)
+        // E28 (Stefan 18.12.), Stefan 28.12.: the stock leaves at «Übergeben», the step from «Packen» to «Unterwegs» — a sale not
+        // booked yet is booked in the same act; the way back from «Unterwegs» cancels its booking (D-1611), so «at least Unterwegs»
+        // always means «booked». A sale stored as «Übergeben» before stands in «Packen» booked; back to «Bereitstellung» cancels it.
+        $over   = Stage::handsOver($from, $to);
+        $book   = $over && $this->canBook() ? array_values(array_filter($moved, static fn (Sale $sale): bool => self::hasUnbooked($sale))) : [];
+        $cancel = (Stage::takesBack($from, $to) || ($from === Stage::PACK && $to === Stage::PROVIDE)) && has_filter(self::CANCEL_SALE)
             ? array_values(array_filter($moved, static fn (Sale $sale): bool => self::hasBooked($sale))) : [];
         $who    = $cancel === [] ? '' : (string) wp_get_current_user()->display_name;
         ModelDoor::inAct(function () use ($book, $cancel, $who, $moved, $s, $to): void {
@@ -855,6 +863,10 @@ final class SalesService
         $counts[$from] -= count($moved);
         $counts[$to]   += count($moved);
         set_transient(self::STAGE_COUNTS, $counts, DAY_IN_SECONDS);
+
+        if ($over) {
+            do_action(self::HANDED_OVER, array_map(static fn (Sale $sale): int => $sale->id, $moved));
+        }
         $open = (array) get_transient(self::OPEN_SALES);
 
         foreach ($moved as $sale) {
@@ -957,7 +969,18 @@ final class SalesService
     {
         $counts = get_transient(self::STAGE_COUNTS);
 
-        return is_array($counts) ? array_map('intval', $counts) : null;
+        if (! is_array($counts)) {
+            return null;
+        }
+
+        // A count from before 28.12.2026 still names «Etikett» and «Übergeben»; they stand in «Packen» now.
+        $steps = array_fill_keys(Stage::STEPS, 0);
+
+        foreach ($counts as $stage => $count) {
+            $steps[Stage::step((string) $stage)] = ($steps[Stage::step((string) $stage)] ?? 0) + (int) $count;
+        }
+
+        return array_intersect_key($steps, array_flip(Stage::STEPS));
     }
 
     public function sale(int $id): Sale
@@ -1493,7 +1516,7 @@ final class SalesService
      */
     public function unprovide(array $ids): int
     {
-        $sales  = array_values(array_filter($this->sales(), static fn (Sale $sale): bool => in_array($sale->id, $ids, true) && $sale->stage === Stage::PACK));
+        $sales  = array_values(array_filter($this->sales(), static fn (Sale $sale): bool => in_array($sale->id, $ids, true) && Stage::step($sale->stage) === Stage::PACK));
         $places = array_keys($this->outboundPlaces());
 
         ModelDoor::inAct(function () use ($sales, $places): void {

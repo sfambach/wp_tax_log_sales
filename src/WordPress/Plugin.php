@@ -127,34 +127,59 @@ final class Plugin
         // D-1085: a module's page opens inside the logistics frame; the stock module draws the navigation.
         add_filter('taxmod_logistics_pages', static function (mixed $pages): array {
             $pages   = is_array($pages) ? $pages : [];
-            $pages[] = [
-                'slug'   => self::PAGE,
-                'label'  => __('Sales', 'taxmod-sales'),
-                'area'   => 'outbound',
-                'capability' => SalesRights::SELL,
-                'render' => static fn (): string => (new SalesPage())->render(),
-            ];
-
-            // INF-074, D-977: the offers, before the stages — an offer comes before a sale.
+            // Stefan 28.12.2026: the area «Verkauf & Versand» in two groups like «Entwicklung & Fertigung» — «Verkauf › Angebote,
+            // Verkäufe» and «Versand › Verkauft … Zugestellt»; the group «Versand» opens every stage («Alle»).
+            $sale     = [__('Sale', 'taxmod-sales')];
+            $shipping = [__('Shipping', 'taxmod-sales')];
+            // INF-074, D-977: the offers before the sales — an offer comes before a sale.
             $pages[] = [
                 'slug'       => OffersPage::SLUG,
                 'label'      => __('Offers', 'taxmod-sales'),
                 'area'       => 'outbound',
+                'path'       => $sale,
+                'position'   => 10,
                 'capability' => SalesRights::SELL,
                 'render'     => static fn (): string => (new OffersPage())->render(),
             ];
+            $pages[] = [
+                'slug'   => self::PAGE,
+                'label'  => __('Sales', 'taxmod-sales'),
+                'area'   => 'outbound',
+                'path'   => $sale,
+                'position' => 20,
+                'capability' => SalesRights::SELL,
+                'render' => static fn (): string => (new SalesPage())->render(),
+            ];
+            // Nacht-Review 12.12. (D-1611): the overview over every stage, also «Alle» at the end of the process bar.
+            $pages[] = [
+                'slug'       => StagePage::slug(StagePage::ALL),
+                'label'      => __('Shipping', 'taxmod-sales'),
+                'area'       => 'outbound',
+                'path'       => $shipping,
+                'position'   => 30,
+                'head'       => true,
+                'capability' => SalesRights::SELL,
+                'render'     => static fn (): string => (new StagePage(StagePage::ALL))->render(),
+            ];
 
-            // D-1528: every stage of the Warenausgang is a screen of its own; the navigation shows its open sales from the last count.
+            // D-1528: every step of the shipping is a screen of its own; the navigation shows its open sales from the last count.
             $counts = SalesService::stageCounts();
             $names  = StagePage::names();
 
-            foreach (Stage::ALL as $stage) {
+            foreach (Stage::ALL as $at => $stage) {
+                $step    = Stage::step($stage);
                 $pages[] = [
                     'slug'     => StagePage::slug($stage),
-                    'label'    => $counts === null ? $names[$stage] : sprintf('%s (%s)', $names[$stage], \Taxmod\WordPress\Admin\ListPage::number($counts[$stage] ?? 0, 0)),
+                    'label'    => $counts === null ? $names[$step] : sprintf('%s (%s)', $names[$step], \Taxmod\WordPress\Admin\ListPage::number($counts[$step] ?? 0, 0)),
                     'area'     => 'outbound',
+                    'path'     => $shipping,
+                    'position' => 31 + $at,
+                    // «Etikett» and «Übergeben» are part of «Packen» (Stefan 28.12.2026); their old addresses open it.
+                    'hidden'   => $step !== $stage,
+                    // Prozesse bündeln (Lager #859): the area opens «Packen» unless a start page is chosen.
+                    'opens_area' => $stage === Stage::PACK,
                     'capability' => SalesRights::SELL,
-                    'render'   => static fn (): string => (new StagePage($stage))->render(),
+                    'render'   => static fn (): string => (new StagePage($step))->render(),
                 ];
             }
 
@@ -166,17 +191,6 @@ final class Plugin
                 'path'       => [__('Cleanup', 'taxmod-sales')],
                 'capability' => SalesRights::SELL,
                 'render'     => static fn (): string => (new RecordedPage())->render(),
-            ];
-
-            // Nacht-Review 12.12. (D-1611): the overview over every stage, reached from «Alle» at the end of the process bar — no
-            // menu entry of its own.
-            $pages[] = [
-                'slug'       => StagePage::slug(StagePage::ALL),
-                'label'      => __('All stages', 'taxmod-sales'),
-                'area'       => 'outbound',
-                'capability' => SalesRights::SELL,
-                'hidden'     => true,
-                'render'     => static fn (): string => (new StagePage(StagePage::ALL))->render(),
             ];
 
             return $pages;
