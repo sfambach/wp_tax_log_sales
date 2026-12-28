@@ -35,6 +35,15 @@ final class Plugin
      */
     public const MIN_MODELLER = '1.9.0'; // Logistik 1.0: every logistics module needs Modeller 1.0. Before: Screen::list sections, head-less lists, tiles (wp-taxonomy-modeler#892);
 
+    /** F62 (Stefan 28.12.2026): from this modeller on a step form marked `data-taxmod-leaves` asks before unsaved changes go (wp-taxonomy-modeler#1021); the Prüftor sets the released version. */
+    public const LEAVES_MODELLER = '1.9.10';
+
+    /** ` data-taxmod-leaves` for a step form where the modeller asks on it, else nothing (Angebot bearbeiten, Packen). */
+    public static function leaves(): string
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::LEAVES_MODELLER, '>=') ? ' data-taxmod-leaves' : '';
+    }
+
     /** D-1690: sale numbers → their items' instruction addresses, see {@see SalesService::instructionsOf()}. */
     public const INSTRUCTIONS = 'taxmod_sales_instructions';
 

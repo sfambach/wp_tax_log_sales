@@ -512,7 +512,7 @@ final class OffersPage
         $body  = '<label class="taxmod-block">' . esc_html(sprintf(__('Address or number at %s', 'taxmod-sales'), $at)) . '<br>'
             . ListPage::field(InputKind::Line, 'entered', '', ['required' => true, 'size' => '40', 'form' => $form]) . '</label>';
 
-        return '<form method="post" id="' . esc_attr($form) . '" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '">'
+        return '<form method="post" id="' . esc_attr($form) . '" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodSales\WordPress\Plugin::leaves() . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'publish'] + $fields)
             . ListPage::dialogAction($form . '-dialog', $label, $label, $body, 'go', '1', __('Listed', 'taxmod-sales'), $form, 'yes', primary: $main)
             . '</form>';
@@ -717,7 +717,8 @@ final class OffersPage
             return ListPage::iconButton($icon, $label, disabled: $disabled, primary: $primary);
         }
 
-        return '<form method="post" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '"' . ($question === '' ? '' : ' ' . ListPage::confirm($question)) . '>'
+        // F62 (Stefan 28.12.2026): a step of the offer asks first while its edited text, price or fields are unsaved.
+        return '<form method="post" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodSales\WordPress\Plugin::leaves() . ($question === '' ? '' : ' ' . ListPage::confirm($question)) . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION] + $fields)
             . ListPage::iconButton($icon, $label, primary: $primary) . '</form>';
     }
