@@ -67,7 +67,7 @@ wp_set_current_user(1);
 $text  = taxmodSaatKnoten(Branch::DataTypes, 'Text');
 $model = (int) get_option('taxmod_branch_' . str_replace('-', '_', Branch::Model->value) . '_id', 0);
 $line  = static fn (string $ref, string $node, string $name): array => ['op' => 'add_field', 'ref' => $ref, 'node' => $node, 'target' => $text, 'name' => $name, 'kind' => 'composition', 'multiplicity' => '0..1'];
-$offerFields = ['offer_material', 'offer_count', 'offer_price', 'offer_postage', 'offer_text', 'offer_ebay_offer', 'offer_listing', 'offer_cap', 'offer_shown'];
+$offerFields = ['offer_material', 'offer_count', 'offer_price', 'offer_postage', 'offer_text', 'offer_ebay_offer', 'offer_listing', 'offer_shown'];
 $saleFields  = ['sale_number', 'sale_platform', 'sale_buyer', 'sale_date'];
 $refs = taxmodBeispiel([
     ['op' => 'create_node', 'ref' => 'offer', 'name' => '__mp Angebote', 'parent' => $model],
@@ -76,6 +76,11 @@ $refs = taxmodBeispiel([
     ['op' => 'create_node', 'ref' => 'sale', 'name' => '__mp Verkäufe', 'parent' => $model],
     ['op' => 'create_node', 'ref' => 'item', 'name' => '__mp Verkaufte Artikel', 'parent' => $model],
     ['op' => 'create_node', 'ref' => 'company', 'name' => '__mp Firmen', 'parent' => $model],
+    // As live: «Höchstmenge» is a unit value in pieces (Earth r38: a row without one showed no unit).
+    ['op' => 'create_node', 'ref' => 'stueck', 'name' => '__mp Stück', 'parent' => (int) get_option(\Taxmod\WordPress\Persistence\UnitScaffold::NODE_OPTION_PREFIX . 'base_units', 0), 'class' => 'Unit'],
+    ['op' => 'create_node', 'ref' => 'menge', 'name' => '__mp Menge', 'parent' => \Taxmod\WordPress\Persistence\UnitScaffold::unitValueId(), 'class' => 'UnitValue'],
+    ['op' => 'create_node', 'ref' => 'satz', 'name' => '__mp Satz', 'parent' => (int) get_option(\Taxmod\WordPress\Persistence\UnitScaffold::NODE_OPTION_PREFIX . 'base_units', 0), 'class' => 'Unit'],
+    ['op' => 'set_list', 'node' => '@menge', 'attribute' => 'erlaubte_einheiten', 'members' => ['@satz', '@stueck']],
     $line('company_name', '@company', '__mp Name'),
     // As live: «Plattform» is a reference to a company (D-1487), not a text.
     ['op' => 'add_field', 'ref' => 'offer_channel', 'node' => '@offer', 'target' => '@company', 'name' => '__mp Plattform', 'kind' => 'aggregation', 'multiplicity' => '0..1'],
@@ -84,6 +89,7 @@ $refs = taxmodBeispiel([
     ['op' => 'create_record', 'ref' => 'amibay', 'node' => '@company'],
     ['op' => 'set_values', 'record' => '@amibay', 'values' => ['@company_name' => 'AmiBay']],
     ...array_map(static fn (string $role): array => $line($role, '@offer', '__mp ' . $role), $offerFields),
+    ['op' => 'add_field', 'ref' => 'offer_cap', 'node' => '@offer', 'target' => '@menge', 'name' => '__mp Höchstmenge', 'kind' => 'composition', 'multiplicity' => '0..1'],
     ['op' => 'add_field', 'ref' => 'offer_main', 'node' => '@offer', 'target' => '@offer', 'name' => '__mp Hauptangebot', 'kind' => 'aggregation', 'multiplicity' => '0..1'],
     $line('label', '@block', '__mp Bezeichnung'), $line('block_text', '@block', '__mp Text'),
     ...array_map(static fn (string $role): array => $line($role, '@sale', '__mp ' . $role), $saleFields),
@@ -101,19 +107,24 @@ $refs += taxmodBeispiel([
         (string) $refs['offer_ebay_offer'] => 'E1', (string) $refs['offer_listing'] => 'L1']],
     ['op' => 'create_record', 'ref' => 'row', 'node' => (string) $refs['offer']],
     ['op' => 'set_values', 'record' => '@row', 'values' => [(string) $refs['offer_main'] => '@head', (string) $refs['offer_channel'] => (string) $refs['amibay'],
-        (string) $refs['offer_cap'] => '1', (string) $refs['offer_shown'] => '1', (string) $refs['offer_ebay_offer'] => 'manual',
+        (string) $refs['offer_shown'] => '1', (string) $refs['offer_ebay_offer'] => 'manual',
         (string) $refs['offer_listing'] => 'https://www.amibay.com/x']],
 ]);
 $roles = array_replace_recursive((array) get_option('taxmod_roles', []), [
     'nodes'  => ['offer' => $refs['offer'], 'offer_block' => $refs['block'], 'sale' => $refs['sale'], 'sold_item' => $refs['item'], 'material' => $refs['mat']],
     'fields' => ['label' => $refs['label'], 'block_text' => $refs['block_text'], 'offer_main' => $refs['offer_main'], 'sale_items' => $refs['sale_items'],
         'item_count' => $refs['item_count'], 'item_material' => $refs['item_material'], 'item_lot' => $refs['item_lot']]
-        + ['offer_channel' => $refs['offer_channel']]
+        + ['offer_channel' => $refs['offer_channel'], 'offer_cap' => $refs['offer_cap']]
         + array_combine($offerFields, array_map(static fn (string $role): int => $refs[$role], $offerFields))
         + array_combine($saleFields, array_map(static fn (string $role): int => $refs[$role], $saleFields)),
 ]);
 update_option('taxmod_roles', $roles);
 (new ReflectionProperty(\Taxmod\WordPress\Roles::class, 'current'))->setValue(null, null);
+$roles['values'] = ($roles['values'] ?? []) + ['unit_piece' => $refs['stueck']];
+$roles['values']['unit_piece'] = $refs['stueck'];
+update_option('taxmod_roles', $roles);
+(new ReflectionProperty(\Taxmod\WordPress\Roles::class, 'current'))->setValue(null, null);
+(new \TaxmodSales\WordPress\OfferService())->putNumber((int) $refs['row'], (int) $refs['offer_cap'], 1.0, 'unit_piece');
 
 // The channels: eBay with an interface (this script's), AmiBay by hand. The company's words are its «Name» (as live).
 Channels::saveManualNames(['AmiBay']);
@@ -185,6 +196,14 @@ check('«Plattform hinzufügen» offers the platform choice (record choice of «
 wp_set_current_user(0);
 check('… without a user who writes data the modeller draws no control (wp eval sees an empty list)', $fresh()->newPlatformControl('__mp') === '');
 wp_set_current_user(1);
+
+echo "\n== Dialog «Preis und Höchstmenge» der eBay-Zeile ==\n";
+// Earth r38: the eBay row (the offer itself) has no highest quantity yet; its unit is pieces all the same, as for a new platform.
+$capControl = (string) ($fresh()->platformControls($fresh()->offer($head), '__mp-cap')[$refs['offer_cap']] ?? '');
+check('the highest quantity of the eBay row has «Stück» chosen', (bool) preg_match('~<option value="' . $refs['stueck'] . '" selected~', $capControl));
+$unitField = (string) (new \Taxmod\WordPress\ModelDoor())->unitValueFields()[1];
+$fresh()->savePlatform($head, [(string) $refs['offer_cap'] => [0 => [$unitField => (string) $refs['stueck']]]]);
+check('… saved without a number it stays «all that is free» (no 0)', $fresh()->offer($head)->cap === null, json_encode($fresh()->offer($head)->cap));
 
 echo "\n== Verkauf über AmiBay: ein Akt mit der Buchung ==\n";
 $free = 3.0;

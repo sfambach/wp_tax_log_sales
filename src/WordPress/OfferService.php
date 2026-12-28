@@ -1022,7 +1022,16 @@ final class OfferService
         $s      = $this->roles();
         $fields = array_values(array_filter([$offer->main === null ? 0 : $s->field('offer_price'), $this->field('offer_cap')]));
 
-        return $fields === [] ? [] : $this->ask(fn (): array => ModelDoor::shared()->controls($s->node('offer'), $fields, 'platform_fields', $formId, $offer->id));
+        $door   = ModelDoor::shared();
+        // Earth r38: a row without a highest quantity yet (the eBay row) showed no unit; it is pieces, as for a new platform.
+        $preset = [];
+        $unit   = $s->find('values', 'unit_piece');
+
+        if ($offer->cap === null && $this->field('offer_cap') > 0 && $unit !== null && $this->ask(fn (): array => $door->amountFields([$this->field('offer_cap')])) !== []) {
+            $preset = [$this->field('offer_cap') => [0 => [(string) $this->ask(fn (): array => $door->unitValueFields())[1] => (string) $unit]]];
+        }
+
+        return $fields === [] ? [] : $this->ask(fn (): array => $door->controls($s->node('offer'), $fields, 'platform_fields', $formId, $offer->id, $preset));
     }
 
     /** The control of «Plattform» for a new row (empty). */
