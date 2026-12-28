@@ -602,8 +602,7 @@ final class OffersPage
             . ($missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Still missing for %1$s: %2$s', 'taxmod-sales'), $at, implode(', ', array_map(self::missingName(...), $missing)))) . '</p>' . $this->priceButton($offer) . '</div>')
             . '<form method="post" id="' . esc_attr($form) . '" class="taxmod-offer-form" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'save', 'offer' => $offer->id, 'editing' => 1])
-            . ListPage::form($this->service->controls($offer->id, $form)) . '</form>'
-            . '<h3>' . esc_html__('Preview', 'taxmod-sales') . '</h3><div class="taxmod-offer-preview">' . self::preview($offer->text) . '</div>'
+            . ListPage::form([...$this->service->controls($offer->id, $form), $this->previewRow($offer)]) . '</form>'
             . ($channel === null || $channel->automatic() ? '' : '<h3>' . esc_html(sprintf(__('Text for %s (BBCode)', 'taxmod-sales'), $at)) . '</h3>' . self::copyBox($channel->text($offer->text)));
 
         return Screen::record(__('Offers', 'taxmod-sales'), [
@@ -653,6 +652,24 @@ final class OffersPage
         /* translators: %s: the price with its currency */
         return '<p>' . $this->postButton(['do' => 'price', 'offer' => $offer->id, 'editing' => 1], $label, sprintf(__('Take price %s (purchase price + packaging + markup, to ,90)?', 'taxmod-sales'), $price === null ? '?' : ListPage::money($price)),
             'money-alt', false, $price === null ? __('No purchase price is known for the material (lot without value, order item without price).', 'taxmod-sales') : '') . '</p>';
+    }
+
+    /**
+     * Stefan 28.12.2026 (offer 147582, his least wish): «Vorschau» is a row of the form like every field — its name on the left,
+     * the text as eBay shows it in the field column under the description — and follows the description while it is typed
+     * (assets/offer-preview.js, the same rules as preview() below).
+     *
+     * @return array{label: string, control: string}
+     */
+    private function previewRow(Offer $offer): array
+    {
+        $script = 'assets/offer-preview.js';
+        $base   = dirname(__DIR__, 3) . '/wp_tax_log_sales.php';
+        wp_enqueue_script('taxmod-sales-offer-preview', plugins_url($script, $base), [], (string) (@filemtime(dirname(__DIR__, 3) . '/' . $script) ?: Plugin::VERSION), true);
+        wp_enqueue_style('taxmod-sales-offers', plugins_url('assets/offers.css', $base), [], (string) (@filemtime(dirname(__DIR__, 3) . '/assets/offers.css') ?: Plugin::VERSION));
+
+        return ['label' => __('Preview', 'taxmod-sales'), 'control' => '<div class="taxmod-offer-preview" data-taxmod-preview-of="' . esc_attr($this->service->textField()) . '">'
+            . self::preview($offer->text) . '</div>'];
     }
 
     /** The text as eBay will show it: paragraphs, **bold**, «- » lists — the same rules as the eBay module. */

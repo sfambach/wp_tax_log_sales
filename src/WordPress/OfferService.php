@@ -414,6 +414,12 @@ final class OfferService
         return $rows;
     }
 
+    /** The field the offer's text is kept in — the preview beside the form follows what is typed into it (Stefan 28.12.). */
+    public function textField(): string
+    {
+        return (string) $this->roles()->field('offer_text');
+    }
+
     /** @param array<int|string, mixed> $submitted `$_POST['offer']` */
     public function save(int $id, array $submitted): void
     {

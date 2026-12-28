@@ -1,0 +1,8 @@
+/* Stefan 28.12.2026 (offer 147582): the preview row under the description, set off by a line on its left. */
+.taxmod-offer-preview {
+	border-left: 3px solid var(--taxmod-accent, #2271b1);
+	padding-left: 16px;
+}
+.taxmod-offer-preview > :first-child {
+	margin-top: 0;
+}
