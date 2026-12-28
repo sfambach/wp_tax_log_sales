@@ -73,6 +73,35 @@ final class OfferTest extends TestCase
         self::assertSame('10', $rows[0]['position']);
     }
 
+    public function testTextFollowsOnlyWhileUntouched(): void
+    {
+        self::assertTrue(OfferText::follows("A\nB", "A\r\nB ", null));
+        self::assertTrue(OfferText::follows("A\nB", "A\nB", "A\r\nB"));
+        self::assertFalse(OfferText::follows("A\nB mine", "A\nB", null));
+        self::assertFalse(OfferText::follows("A\nB", "A\nB", "A\nC"));
+        self::assertFalse(OfferText::follows('', '', null));
+    }
+
+    public function testSellerItemsLinkOrItsLineFallsAway(): void
+    {
+        $block = "Schau gern auch in [meine anderen Angebote]({meine_angebote}).\nViel Spaß!";
+        $with  = OfferText::values('T', '', '', '', 1, 4.0, 2.9, 2.0, 0.5, null, '', '', '', [], 'https://www.ebay.de/sch/i.html?_ssn=x');
+
+        self::assertSame("Schau gern auch in [meine anderen Angebote](https://www.ebay.de/sch/i.html?_ssn=x).\nViel Spaß!", OfferText::compose([$block], $with));
+        self::assertSame('Viel Spaß!', OfferText::compose([$block], OfferText::values('T', '', '', '', 1, 4.0, 2.9, 2.0, 0.5)));
+        self::assertSame('Siehe [url=https://www.ebay.de/x]hier[/url] **', \TaxmodSales\Core\Channel\BBCode::of('Siehe [hier](https://www.ebay.de/x) **'));
+    }
+
+    public function testOneShippingMethodNamesItsPostageSeveralLetTheBuyerChoose(): void
+    {
+        $block = "{?ein_versand}Versand zu dir: {porto}.\n{?mehr_versand}Dazu kommt der Versand, je nachdem was du wählst.";
+        $at    = static fn (int $n): string => OfferText::compose([$block], OfferText::values('T', '', '', '', 1, 4.0, 2.9, 2.0, 0.5, null, '', '', '', [], '', $n));
+
+        self::assertSame('Versand zu dir: 2,90 €.', $at(0));
+        self::assertSame('Versand zu dir: 2,90 €.', $at(1));
+        self::assertSame('Dazu kommt der Versand, je nachdem was du wählst.', $at(2));
+    }
+
     public function testALineWithoutItsValueFallsAway(): void
     {
         $text = OfferText::compose(["**{titel}**\n\n{beschreibung}", "Projekt «{projekt}».\nAuf GitHub «{github}».", 'Fest'], ['titel' => 'Voltage Blaster', 'beschreibung' => '', 'projekt' => 'Voltage Blaster', 'github' => '']);
