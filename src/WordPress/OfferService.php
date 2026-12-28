@@ -423,7 +423,7 @@ final class OfferService
      * The modeller's own controls for the offer's fields, the material chosen with its record choice (D-1250), each under the
      * field's own name from the field catalogue (Stefan 05.12.: «man weiß nicht, woher die Werte kommen»).
      *
-     * @return list<array{label: string, control: string}>
+     * @return list<array{label: string, control: string, field: int}>
      */
     public function controls(int $id, string $formId): array
     {
@@ -439,7 +439,7 @@ final class OfferService
 
         foreach ($this->editable() as $field) {
             if (isset($controls[$field])) {
-                $rows[] = ['label' => (string) ($names[$field]['name'] ?? ''), 'control' => (string) $controls[$field]];
+                $rows[] = ['label' => (string) ($names[$field]['name'] ?? ''), 'control' => (string) $controls[$field], 'field' => (int) $field];
             }
 
             // Stefan 28.12. (card «Automatisch, nur Anzeige»): the postage follows the methods chosen, shown, never typed.
@@ -449,6 +449,27 @@ final class OfferService
         }
 
         return $rows;
+    }
+
+    /**
+     * Stefan 28.12.2026: whether the offer's text was written by hand — it differs from what the offer blocks give for the offer as
+     * it stands. Only then does refilling ask first and is the text field shown open; an empty text is nobody's own.
+     */
+    public function ownText(Offer $offer): bool
+    {
+        if ($offer->material === null || trim($offer->text) === '') {
+            return false;
+        }
+
+        $norm = static fn (string $t): string => trim(str_replace(["\r\n", "\r"], "\n", $t));
+
+        return $norm($offer->text) !== $norm($this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage, $offer->methods));
+    }
+
+    /** The field the offer's text is kept in — the preview beside the form follows what is typed into it (Stefan 28.12.). */
+    public function textField(): string
+    {
+        return (string) $this->roles()->field('offer_text');
     }
 
     /** @param array<int|string, mixed> $submitted `$_POST['offer']` */

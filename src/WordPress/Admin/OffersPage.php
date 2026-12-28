@@ -597,13 +597,13 @@ final class OffersPage
         $channel   = $this->channel($offer);
         $at        = $channel?->label() ?? '?';
         $address   = $offer->listing === '' ? '' : ($channel?->listingAddress($offer->listing) ?? '');
+        $own       = $this->service->ownText($offer);
         $details   = self::message()
             . ($offending === [] ? '' : '<div class="notice notice-error inline"><p>' . esc_html(sprintf(__('%s allows no addresses in the offer (D-1690):', 'taxmod-sales'), $at)) . ' <code>' . esc_html(implode(', ', $offending)) . '</code></p></div>')
             . ($missing === [] ? '' : '<div class="notice notice-warning inline"><p>' . esc_html(sprintf(__('Still missing for %1$s: %2$s', 'taxmod-sales'), $at, implode(', ', array_map(self::missingName(...), $missing)))) . '</p>' . $this->priceButton($offer) . '</div>')
             . '<form method="post" id="' . esc_attr($form) . '" class="taxmod-offer-form" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'save', 'offer' => $offer->id, 'editing' => 1])
-            . ListPage::form($this->service->controls($offer->id, $form)) . '</form>'
-            . '<h3>' . esc_html__('Preview', 'taxmod-sales') . '</h3><div class="taxmod-offer-preview">' . self::preview($offer->text) . '</div>'
+            . ListPage::form($this->rows($offer, $form, $own)) . '</form>'
             . ($channel === null || $channel->automatic() ? '' : '<h3>' . esc_html(sprintf(__('Text for %s (BBCode)', 'taxmod-sales'), $at)) . '</h3>' . self::copyBox($channel->text($offer->text)));
 
         return Screen::record(__('Offers', 'taxmod-sales'), [
@@ -630,8 +630,9 @@ final class OffersPage
                 // The diskette first (D-1308); it sends the form below. Not blue: the bar is page level (D-1683). Stefan 22.12. (offer
                 // 130083): the renderer's save button — the diskette alone, grey until the form changed — like the Wareneingang (G28).
                 ControlMarkup::button(Control::saving('submit', '1', __('Save', 'taxmod-sales'), __('Save', 'taxmod-sales'), form: $form)),
+                // Stefan 28.12.2026: the question only when the text was written by hand; an untouched text is just filled again.
                 $this->postButton(['do' => 'refill', 'offer' => $offer->id, 'editing' => 1], __('Refill text from blocks', 'taxmod-sales'),
-                    __('Refill the text from the offer blocks? Your changes to the text will be lost.', 'taxmod-sales'), 'update')
+                    $own ? __('Refill the text from the offer blocks? Your changes to the text will be lost.', 'taxmod-sales') : '', 'update')
                     . ' ' . $this->buttons($offer, '', true),
             ]),
             'details'   => $details,
@@ -653,6 +654,37 @@ final class OffersPage
         /* translators: %s: the price with its currency */
         return '<p>' . $this->postButton(['do' => 'price', 'offer' => $offer->id, 'editing' => 1], $label, sprintf(__('Take price %s (purchase price + packaging + markup, to ,90)?', 'taxmod-sales'), $price === null ? '?' : ListPage::money($price)),
             'money-alt', false, $price === null ? __('No purchase price is known for the material (lot without value, order item without price).', 'taxmod-sales') : '') . '</p>';
+    }
+
+    /**
+     * Stefan 28.12.2026 (offer 147582): most offers keep the text the blocks give, so the form shows the text as eBay will — the
+     * row «Vorschau», in the field column — and the description field only after «Anpassen» (assets/offer-preview.js), or open
+     * from the start when the text is already his own. While typed, the preview follows.
+     *
+     * @return list<array{label: string, control: string}>
+     */
+    private function rows(Offer $offer, string $form, bool $own): array
+    {
+        $script = 'assets/offer-preview.js';
+        $base   = dirname(__DIR__, 3) . '/wp_tax_log_sales.php';
+        wp_enqueue_script('taxmod-sales-offer-preview', plugins_url($script, $base), [], (string) (@filemtime(dirname(__DIR__, 3) . '/' . $script) ?: Plugin::VERSION), true);
+        wp_enqueue_style('taxmod-sales-offers', plugins_url('assets/offers.css', $base), [], (string) (@filemtime(dirname(__DIR__, 3) . '/assets/offers.css') ?: Plugin::VERSION));
+
+        $text = $this->service->textField();
+        $rows = [];
+
+        foreach ($this->service->controls($offer->id, $form) as $row) {
+            if ((string) $row['field'] === $text) {
+                $row['control'] = '<div class="taxmod-offer-text"' . ($own ? '' : ' hidden') . '>' . $row['control'] . '</div>';
+            }
+            $rows[] = ['label' => $row['label'], 'control' => $row['control']];
+        }
+
+        $rows[] = ['label' => __('Preview', 'taxmod-sales'), 'control' => '<div class="taxmod-offer-preview" data-taxmod-preview-of="' . esc_attr($text) . '">'
+            . self::preview($offer->text) . '</div>'
+            . ($own ? '' : ListPage::iconButton(ListPage::ICON_EDIT, __('Adapt text', 'taxmod-sales'), action: 'taxmod-offer-adapt'))];
+
+        return $rows;
     }
 
     /** The text as eBay will show it: paragraphs, **bold**, «- » lists — the same rules as the eBay module. */
@@ -685,7 +717,7 @@ final class OffersPage
             return ListPage::iconButton($icon, $label, disabled: $disabled, primary: $primary);
         }
 
-        return '<form method="post" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '" ' . ListPage::confirm($question) . '>'
+        return '<form method="post" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '"' . ($question === '' ? '' : ' ' . ListPage::confirm($question)) . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION] + $fields)
             . ListPage::iconButton($icon, $label, primary: $primary) . '</form>';
     }
