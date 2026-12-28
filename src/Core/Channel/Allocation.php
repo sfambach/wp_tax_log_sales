@@ -36,6 +36,36 @@ final class Allocation
         return $out;
     }
 
+    /**
+     * Stefan 28.12. (Mehrfachangebot, «nichts verkaufen, was ich nicht habe»): how many pieces each platform row of one offer
+     * shows, out of what the offer has free. A platform without an interface keeps its pieces for itself (at most its highest
+     * quantity, oldest row first) while it runs or waits to be posted; the platforms with an interface show what is left (each at
+     * most its highest quantity) and follow every sale by themselves. So the pieces shown never add up to more than there are —
+     * the ones a person changes by hand never have to.
+     *
+     * @param list<array{id: int, automatic: bool, out: bool, cap: ?float}> $rows the head first, then its rows by age
+     * @return array<int, int> row → pieces it shows
+     */
+    public static function shares(float $free, array $rows): array
+    {
+        $rest = self::whole($free);
+        $out  = [];
+        $cap  = static fn (?float $c, int $n): int => $c === null ? $n : min($n, self::whole($c));
+
+        foreach ($rows as $row) {
+            if (! $row['automatic'] && $row['out']) {
+                $out[$row['id']] = $cap($row['cap'], $rest);
+                $rest           -= $out[$row['id']];
+            }
+        }
+
+        foreach ($rows as $row) {
+            $out[$row['id']] ??= $cap($row['cap'], $rest);
+        }
+
+        return $out;
+    }
+
     private static function whole(float $n): int
     {
         return (int) floor(max(0.0, $n) + 1e-9);

@@ -60,6 +60,9 @@ final class OffersPage
     /** The dialogs «Bei … eingestellt» drawn so far: an offer may stand in the tasks and in the list, each needs its own id. */
     private int $enteredDialogs = 0;
 
+    /** @var array<int, list<Offer>> head → the offer and its platform rows, as the list was read */
+    private array $groups = [];
+
     public function __construct(private readonly OfferService $service = new OfferService())
     {
     }
@@ -85,7 +88,8 @@ final class OffersPage
             $edit = absint($_GET['offer'] ?? 0);
 
             if ($edit > 0) {
-                return $this->editor($this->service->offer($edit));
+                // Stefan 28.12. (Mehrfachangebot): a platform row is edited in its offer.
+                return $this->editor($this->service->offer($this->service->offer($edit)->head()));
             }
 
             $this->service->reconcileSometimes();
@@ -96,14 +100,26 @@ final class OffersPage
         }
 
         $tab    = $this->tab();
-        $counts = Offers::counts($offers);
+        // Stefan 28.12. (Mehrfachangebot): one line per offer; it stands in every step one of its platforms stands in.
+        $groups = Offers::groups($offers);
+        $heads  = array_map(static fn (array $members): Offer => $members[0], $groups);
+        $counts = array_fill_keys(Offer::STATES, 0);
+
+        foreach ($groups as $members) {
+            foreach (array_unique(array_map(static fn (Offer $o): string => $o->state(), $members)) as $state) {
+                $counts[$state]++;
+            }
+        }
+
         $names  = self::stateNames();
         $steps  = array_map(static fn (string $state): array => [$state, $names[$state], $counts[$state]], Offer::STATES);
-        $tabs   = StatusBar::process($steps, $tab, fn (string $slug): string => self::url(['tab' => $slug]), [], [self::ALL, __('All', 'taxmod-sales'), count($offers)]);
+        $tabs   = StatusBar::process($steps, $tab, fn (string $slug): string => self::url(['tab' => $slug]), [], [self::ALL, __('All', 'taxmod-sales'), count($groups)]);
         // Nacht-Review 12.12., D12: no tile repeats a number of the process bar; «Bereit für den Shop» is no stage of it and stays.
         [$ready, $readyNames] = $this->service->readyForShop($offers);
         $tiles  = [new Tile(__('Ready for the shop', 'taxmod-sales'), self::url(['tab' => self::READY]), (string) count($ready), [], $ready === [] ? TileTone::Empty : TileTone::Normal)];
-        $shown  = array_values(array_filter($offers, static fn (Offer $o): bool => $tab === self::ALL || $o->state() === $tab));
+        $shown  = array_values(array_filter($heads, static fn (Offer $o): bool => $tab === self::ALL
+            || array_filter($groups[$o->id], static fn (Offer $m): bool => $m->state() === $tab) !== []));
+        $this->groups = $groups;
 
         return $page(array_values(array_filter([
             ['html' => self::message() . $this->channelNotice() . $this->blocksNotice() . $this->createForm()],
@@ -186,7 +202,17 @@ final class OffersPage
                     'reconcile' => $this->reconciled($here),
                     'end'      => $this->then(fn () => $this->service->end($id), $here('ended', $edit, 1)),
                     'withdraw' => $this->then(fn () => $this->service->withdraw($id), $here('withdrawn', $edit)),
-                    'remove'   => $this->then(fn () => $this->service->remove($id), $here('removed')),
+                    // A platform row deleted in its offer comes back to the offer.
+                    'remove'   => (function () use ($id, $edit, $here): string {
+                        $head = $this->service->offer($id)->head();
+                        $this->service->remove($id);
+
+                        return $here('removed', $edit > 0 && $head !== $id ? $head : 0);
+                    })(),
+                    // Stefan 28.12. (Mehrfachangebot): a further platform, a row's own price and highest quantity, a quantity set by hand.
+                    'platform_add'  => $here('platform_added', $this->service->addPlatform($id, is_array($_POST['platform_new'] ?? null) ? wp_unslash($_POST['platform_new']) : [])),
+                    'platform_save' => $this->then(fn () => $this->service->savePlatform($id, is_array($_POST['platform_fields'] ?? null) ? wp_unslash($_POST['platform_fields']) : []), $here('saved', $edit)),
+                    'quantity_set'  => $this->then(fn () => $this->service->quantitySet($id), $here('quantity_set', $edit)),
                     default    => ListPage::fail(__('Unknown action.', 'taxmod-sales')),
                 };
             } catch (SalesError $error) {
@@ -423,6 +449,9 @@ final class OffersPage
         foreach ($shown as $offer) {
             $material = $offer->material === null ? '—' : Link::to(self::materialUrl($offer->material), $labels[$offer->material] ?? '#' . $offer->material);
             $channel  = $this->channel($offer);
+            $members  = $this->groups[$offer->id] ?? [$offer];
+            $others   = implode('', array_map(fn (Offer $m): string => '<br><span class="description">+ ' . esc_html($this->channel($m)?->label() ?? '?') . ': '
+                . esc_html($names[$m->state()]) . '</span>', array_slice($members, 1)));
 
             $rows .= ListPage::row(self::FORM, (string) $offer->id, [
                 '<a href="' . esc_url(self::url(['offer' => $offer->id])) . '">' . esc_html($offer->title !== '' ? $offer->title : '#' . $offer->id) . '</a>',
@@ -431,7 +460,7 @@ final class OffersPage
                 esc_html(self::pieces($offer->count)),
                 $offer->price === null ? '—' : esc_html(ListPage::money($offer->price)),
                 $offer->postage === null ? '—' : esc_html(ListPage::money($offer->postage)),
-                esc_html($names[$offer->state()]) . $this->listingLink($offer, $channel),
+                esc_html($names[$offer->state()]) . $this->listingLink($offer, $channel) . $others,
             ], $this->buttons($offer, $tab), '');
         }
 
@@ -441,12 +470,12 @@ final class OffersPage
 
         return $html . Table::list([
             [__('Title', 'taxmod-sales')],
-            [__('Channel', 'taxmod-sales'), '9%'],
+            [__('Platform', 'taxmod-sales'), '9%'],
             [__('Material', 'taxmod-sales'), '18%'],
             [__('Quantity', 'taxmod-sales'), '7%'],
             [__('Price', 'taxmod-sales'), '9%'],
             [__('Postage', 'taxmod-sales'), '9%'],
-            [__('Status', 'taxmod-sales'), '14%'],
+            [__('Status', 'taxmod-sales'), '18%'],
         ], $rows, '', false, '9em');
     }
 
@@ -532,8 +561,13 @@ final class OffersPage
 
             if ($task === 'post') {
                 $out .= '<div class="taxmod-offer-task"><p><strong>' . esc_html(sprintf(__('List at %s', 'taxmod-sales'), $channel->label())) . ':</strong> ' . $title
-                    . ' · ' . esc_html(sprintf(__('%1$s pieces at %2$s, shipping %3$s', 'taxmod-sales'), ListPage::number($offer->count, 0), ListPage::money((float) $offer->price), $offer->postage === null ? '—' : ListPage::money($offer->postage))) . '</p>'
-                    . self::copyBox($channel->text($offer->text)) . '<p>' . $this->buttons($offer, '') . '</p></div>';
+                    . ' · ' . esc_html(sprintf(__('%1$s pieces at %2$s, shipping %3$s', 'taxmod-sales'), ListPage::number($this->service->showing($offer), 0), ListPage::money((float) $offer->price), $offer->postage === null ? '—' : ListPage::money($offer->postage))) . '</p>'
+                    . self::copyBox($this->service->channelText($offer)) . '<p>' . $this->buttons($offer, '') . '</p></div>';
+            } elseif ($task === 'quantity') {
+                /* translators: 1: platform, 2: pieces */
+                $out .= '<div class="taxmod-offer-task"><p><strong>' . esc_html(sprintf(__('Set quantity at %1$s to %2$s', 'taxmod-sales'), $channel->label(), ListPage::number($this->service->showing($offer), 0))) . ':</strong> ' . $title
+                    . $this->listingLink($offer, $channel) . ' · ' . esc_html__('sold elsewhere', 'taxmod-sales') . '</p>'
+                    . '<p>' . $this->quantityButton($offer, []) . '</p></div>';
             } else {
                 $out .= '<div class="taxmod-offer-task"><p><strong>' . esc_html(sprintf(__('Remove at %s', 'taxmod-sales'), $channel->label())) . ':</strong> ' . $title
                     . $this->listingLink($offer, $channel) . ' · ' . esc_html__('nothing free any more (sold or reserved elsewhere)', 'taxmod-sales') . '</p>'
@@ -604,7 +638,8 @@ final class OffersPage
             . '<form method="post" id="' . esc_attr($form) . '" class="taxmod-offer-form" action="' . esc_url(admin_url('admin-post.php')) . '">'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'save', 'offer' => $offer->id, 'editing' => 1])
             . ListPage::form($this->rows($offer, $form, $own)) . '</form>'
-            . ($channel === null || $channel->automatic() ? '' : '<h3>' . esc_html(sprintf(__('Text for %s (BBCode)', 'taxmod-sales'), $at)) . '</h3>' . self::copyBox($channel->text($offer->text)));
+            . $this->platforms($offer)
+            . ($channel === null || $channel->automatic() ? '' : '<h3>' . esc_html(sprintf(__('Text for %s (BBCode)', 'taxmod-sales'), $at)) . '</h3>' . self::copyBox($this->service->channelText($offer)));
 
         return Screen::record(__('Offers', 'taxmod-sales'), [
             'kind'      => __('Offer', 'taxmod-sales'),
@@ -633,10 +668,93 @@ final class OffersPage
                 // Stefan 28.12.2026: the question only when the text was written by hand; an untouched text is just filled again.
                 $this->postButton(['do' => 'refill', 'offer' => $offer->id, 'editing' => 1], __('Refill text from blocks', 'taxmod-sales'),
                     $own ? __('Refill the text from the offer blocks? Your changes to the text will be lost.', 'taxmod-sales') : '', 'update')
-                    . ' ' . $this->buttons($offer, '', true),
+                    // Stefan 28.12. (Mehrfachangebot): the steps of each platform stand in its row of «Plattformen».
+                    . ($this->service->canPlatforms() ? '' : ' ' . $this->buttons($offer, '', true)),
             ]),
             'details'   => $details,
         ], Plugin::VERSION);
+    }
+
+    /**
+     * Stefan 28.12. (Mehrfachangebot, sketch «Kopf und Fuß»): the platforms of the offer, one row each — the offer's own platform
+     * first, then the further ones. Price «wie oben» unless the row has its own; the pieces it shows (its share, never more than
+     * there are, {@see \TaxmodSales\Core\Channel\Allocation::shares()}); status, number and the steps of that platform.
+     */
+    private function platforms(Offer $offer): string
+    {
+        if (! $this->service->canPlatforms()) {
+            return '';
+        }
+
+        $names = self::stateNames();
+        $rows  = '';
+
+        foreach ($this->service->members($offer->id) as $member) {
+            $channel = $this->channel($member);
+            $price   = $member->main === null || ! $member->ownPrice
+                ? '<span class="description">' . esc_html__('as above', 'taxmod-sales') . '</span>'
+                : esc_html(ListPage::money((float) $member->price)) . ' <span class="description">(' . esc_html__('own', 'taxmod-sales') . ')</span>';
+            $cap     = $member->cap === null ? '' : ' <span class="description">(' . esc_html(sprintf(__('at most %s', 'taxmod-sales'), ListPage::number($member->cap, 0))) . ')</span>';
+            $rows   .= '<tr><td>' . esc_html($channel?->label() ?? '?') . ($channel !== null && ! $channel->automatic() ? ' <span class="description">(' . esc_html__('by hand', 'taxmod-sales') . ')</span>' : '') . '</td>'
+                . '<td>' . $price . '</td>'
+                . '<td>' . esc_html(ListPage::number($this->service->showing($member), 0)) . $cap . '</td>'
+                . '<td>' . esc_html($names[$member->state()]) . '</td>'
+                . '<td>' . ($member->listing !== '' ? trim($this->listingLink($member, $channel)) : ($member->ebayOffer !== '' && $member->ebayOffer !== 'manual' ? esc_html($member->ebayOffer) : '—')) . '</td>'
+                . '<td class="taxmod-right">' . $this->platformEdit($member) . ' ' . $this->buttons($member, '', true) . '</td></tr>';
+        }
+
+        $add  = 'taxmod-offer-platform-' . $offer->id;
+        $body = '<label class="taxmod-block">' . esc_html__('Platform', 'taxmod-sales') . '<br>' . $this->service->newPlatformControl($add) . '</label>'
+            . '<p class="description">' . esc_html__('Material, quantity, price, text and pictures come from the offer. A platform without an interface shows at most 1 piece; the pieces shown never add up to more than are free.', 'taxmod-sales') . '</p>';
+        $form = '<form method="post" id="' . esc_attr($add) . '" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodSales\WordPress\Plugin::leaves() . '>'
+            . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'platform_add', 'offer' => $offer->id, 'editing' => 1])
+            . ListPage::dialogAction($add . '-dialog', __('Add platform', 'taxmod-sales'), __('Add platform', 'taxmod-sales'), $body, 'go', '1', __('Add', 'taxmod-sales'), $add, 'plus-alt2')
+            . '</form>';
+
+        return '<h3>' . esc_html__('Platforms', 'taxmod-sales') . '</h3>'
+            . Table::list([
+                [__('Platform', 'taxmod-sales'), '14%'],
+                [__('Price', 'taxmod-sales'), '14%'],
+                [__('Pieces shown', 'taxmod-sales'), '12%'],
+                [__('Status', 'taxmod-sales'), '12%'],
+                [__('Offer number', 'taxmod-sales')],
+            ], $rows, '', false, '14em', false)
+            . '<p>' . $form . '</p>';
+    }
+
+    /** A platform row's own price (further platforms only) and highest quantity, in a dialog with the modeller's controls. */
+    private function platformEdit(Offer $member): string
+    {
+        $form     = 'taxmod-offer-platform-edit-' . $member->id;
+        $controls = $this->service->platformControls($member, $form);
+
+        if ($controls === []) {
+            return '';
+        }
+
+        $body = '';
+
+        foreach ($controls as $control) {
+            $body .= '<p>' . $control . '</p>';
+        }
+
+        $body .= '<p class="description">' . esc_html__('Empty price: the price of the offer. Empty highest quantity: all that is free.', 'taxmod-sales') . '</p>';
+        $edit  = __('Price and highest quantity', 'taxmod-sales');
+
+        return '<form method="post" id="' . esc_attr($form) . '" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodSales\WordPress\Plugin::leaves() . '>'
+            . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'platform_save', 'offer' => $member->id, 'editing' => 1])
+            . ListPage::dialogAction($form . '-dialog', $edit, $edit, $body, 'go', '1', __('Save', 'taxmod-sales'), $form, ListPage::ICON_EDIT)
+            . '</form>';
+    }
+
+    /** By hand (task «Menge anpassen»): he set the quantity at the platform. */
+    private function quantityButton(Offer $offer, array $fields): string
+    {
+        $at = $this->channel($offer)?->label() ?? '?';
+
+        /* translators: 1: platform, 2: pieces */
+        return $this->postButton($fields + ['do' => 'quantity_set', 'offer' => $offer->id], sprintf(__('Quantity set at %s', 'taxmod-sales'), $at),
+            sprintf(__('Did you set the quantity at %1$s to %2$s?', 'taxmod-sales'), $at, ListPage::number($this->service->showing($offer), 0)), 'yes', true);
     }
 
     /** Stefan 07.12.: an offer without a price takes the proposed one from the purchase price (EK) — grey with the reason when none is known. */
@@ -746,6 +864,8 @@ final class OffersPage
             'unknown_channel'  => sprintf(__('No channel is active for «%s»: activate the channel\'s plugin or enter it under «Channels without an interface».', 'taxmod-sales'), $error->detail),
             /* translators: %s: the offer's record number */
             'no_such_offer'    => sprintf(__('Offer %s does not exist.', 'taxmod-sales'), $error->detail),
+            'has_platforms'    => __('The offer still has further platforms. Delete them first (in the table «Platforms»).', 'taxmod-sales'),
+            'platform_twice'   => __('The offer already runs on this platform.', 'taxmod-sales'),
             // Nacht-Review 12.12.: whatever else the module refuses, in the reader's words (the core speaks English).
             default            => SalesPage::reason($error),
         };
@@ -782,6 +902,8 @@ final class OffersPage
             'withdrawn' => $n === 0 ? __('Offer withdrawn.', 'taxmod-sales') : sprintf(_n('%d offer back to draft.', '%d offers back to draft.', $n, 'taxmod-sales'), $n),
             /* translators: %d: number of offers */
             'removed'   => $n < 2 ? __('Offer deleted.', 'taxmod-sales') : sprintf(__('%d offers deleted.', 'taxmod-sales'), $n),
+            'platform_added' => __('Platform added. Prepare it in its row.', 'taxmod-sales'),
+            'quantity_set'   => __('Quantity at the platform noted.', 'taxmod-sales'),
             default     => '',
         };
 
