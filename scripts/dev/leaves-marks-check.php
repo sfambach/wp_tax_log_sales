@@ -25,6 +25,7 @@ $asks = static fn (string $version): bool => version_compare($version, $min[1] ?
 // admin-post.php and the fields after it stay fields (a lost quote would eat the markup up to the next one).
 $code   = "\\TaxmodSales\\WordPress\\Plugin::leaves()";
 $openers = [];
+$question = '?';
 preg_match_all("/'<form method=\"post\"[^;]*?" . preg_quote($code, '/') . "[^;]*?'>'/s", $offers . $stage, $found);
 
 foreach ($found[0] as $one) {
@@ -47,7 +48,7 @@ foreach ([
     'every marked form keeps its action and its fields (' . count($openers) . ' read back)' => $formsHold && count($openers) >= 3,
     'the gate names the modeller with F62 and asks its version'      => ($min[1] ?? '') !== '' && isset($gate[0]) && str_contains($gate[0], 'version_compare(\\Taxmod\\WordPress\\Plugin::VERSION, self::LEAVES_MODELLER, \'>=\')'),
     'a modeller with F62 gets the mark, an older one none'           => $asks($min[1] ?? '0') && ! $asks('1.9.9'),
-    'Angebot: every act button (einstellen, beenden, nachfüllen …) is marked' => str_contains($offers, "class=\"taxmod-acts\" action=\"' . esc_url(admin_url('admin-post.php')) . " . $mark . " ' . ListPage::confirm(\$question)"),
+    'Angebot: every act button (einstellen, beenden, nachfüllen …) is marked' => str_contains($offers, "class=\"taxmod-acts\" action=\"' . esc_url(admin_url('admin-post.php')) . " . substr($mark, 0, -1) . "(\$question === '' ? '' : ' ' . ListPage::confirm(\$question))"),
     'Angebot: «Eingestellt bei …» is marked'                         => str_contains($offers, "class=\"taxmod-acts\" action=\"' . esc_url(admin_url('admin-post.php')) . " . $mark . ">'"),
     'Packen: the step form of the rows is marked'                    => str_contains($stage, "id=\"' . esc_attr(self::STEP_FORM) . '\" hidden action=\"' . esc_url(admin_url('admin-post.php')) . " . $mark . ">'"),
 ] as $what => $green) {
