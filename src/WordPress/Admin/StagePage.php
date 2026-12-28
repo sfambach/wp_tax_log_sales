@@ -57,6 +57,9 @@ final class StagePage
     /** The same for the row's details: `apply_filters('taxmod_sales_stage_details', '', $context)` (address, tools, links). */
     public const ROW_DETAILS = 'taxmod_sales_stage_details';
 
+    /** A channel module's messages above a step: `apply_filters('taxmod_sales_stage_notices', '', $step)` → notice markup. */
+    public const ROW_NOTICES = 'taxmod_sales_stage_notices';
+
     /** @return array{sale: int, number: string, platform: string, stage: string} what a channel module learns about the row */
     public static function context(Sale $sale): array
     {
@@ -609,7 +612,9 @@ final class StagePage
 
     private function notices(): string
     {
-        $html = '';
+        // Stefan 28.12.2026: what a channel module reports after its own act in a step (ROW_NOTICES), e.g. eBay's «reported shipped».
+        $channel = apply_filters(self::ROW_NOTICES, '', $this->stage);
+        $html    = is_string($channel) ? $channel : '';
 
         if ($this->stage === Stage::PROVIDE && $this->service->canProvide()) {
             $places = $this->outbound();
