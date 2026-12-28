@@ -172,6 +172,20 @@ foreach ([4.0 => [3, 1], 2.0 => [1, 1], 1.0 => [0, 1], 0.0 => [0, 0]] as $pieces
 
 check('eBay was told to end at 0', in_array(['end', 0], MultiPlatformFakeEbay::$told, true) || $fresh()->offer($head)->state() !== Offer::LISTED, wp_json_encode(MultiPlatformFakeEbay::$told));
 
+echo "\n== Dialog «Plattform hinzufügen» ==\n";
+// Earth-Lauf 28.12. (D-1880): the dialog must offer the platform choice — the modeller's record choice of «Plattform».
+$_GET['offer'] = (string) $head;
+$page = (new \TaxmodSales\WordPress\Admin\OffersPage())->render();
+unset($_GET['offer']);
+preg_match('~<form method="post" id="taxmod-offer-platform-' . $head . '".*?</form>~s', $page, $dialog);
+check('the offer shows the table «Platforms» with both platforms', str_contains($page, 'taxmod-offer-platform-edit-' . $row));
+check('«Plattform hinzufügen» offers the platform choice (record choice of «Plattform»)', isset($dialog[0]) && str_contains($dialog[0], 'taxmod-record-pick')
+    && str_contains($dialog[0], 'platform_new'), isset($dialog[0]) ? substr(wp_strip_all_tags($dialog[0]), 0, 200) : 'no dialog');
+// The modeller draws controls only for a user who may write data: without one (e.g. wp eval) the choice is empty, not a fault.
+wp_set_current_user(0);
+check('… without a user who writes data the modeller draws no control (wp eval sees an empty list)', $fresh()->newPlatformControl('__mp') === '');
+wp_set_current_user(1);
+
 echo "\n== Verkauf über AmiBay: ein Akt mit der Buchung ==\n";
 $free = 3.0;
 $fresh()->reconcile();
