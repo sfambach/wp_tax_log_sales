@@ -4,6 +4,7 @@ namespace TaxmodSales\WordPress;
 
 use Taxmod\Core\Exception\ModelDoorRefused;
 use Taxmod\Core\Role\RoleMap;
+use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\ModelDoor;
 use TaxmodSales\Core\Channel\Allocation;
 use TaxmodSales\Core\Channel\Channel;
@@ -409,6 +410,11 @@ final class OfferService
             if (isset($controls[$field])) {
                 $rows[] = ['label' => (string) ($names[$field]['name'] ?? ''), 'control' => (string) $controls[$field]];
             }
+
+            // Stefan 28.12. (card «Automatisch, nur Anzeige»): the postage follows the methods chosen, shown, never typed.
+            if ($field === $this->field('offer_methods') && $field > 0) {
+                $rows[] = $this->postageRow($id);
+            }
         }
 
         return $rows;
@@ -427,6 +433,39 @@ final class OfferService
         }
 
         $this->offers = null;
+        $this->followMethods($id);
+    }
+
+    /**
+     * Stefan 28.12. (card «Automatisch, nur Anzeige»): the offer's postage is the cheapest of its shipping methods today, so it
+     * cannot stand at 2,90 € beside a Großbrief at 1,80 €. Without a method that has a price it keeps what it has.
+     */
+    private function followMethods(int $id): void
+    {
+        $postage = $this->field('offer_methods') > 0 ? self::cheapest($this->methodsOf($this->offer($id)->methods)) : null;
+
+        if ($postage !== null && $postage !== $this->offer($id)->postage) {
+            $this->putNumber($id, $this->roles()->field('offer_postage'), $postage, 'currency_default');
+            $this->offers = null;
+        }
+    }
+
+    /** @return array{label: string, control: string, hint: string} the postage as it follows from the methods (shown only) */
+    private function postageRow(int $id): array
+    {
+        $offer   = $this->offer($id);
+        $cheapest = self::cheapest($this->methodsOf($offer->methods));
+        $amount  = $cheapest ?? $offer->postage;
+        $words   = $amount === null ? '—' : ListPage::money($amount);
+        $source  = $cheapest !== null
+            ? __('the cheapest shipping method chosen', 'taxmod-sales')
+            : __('default: no shipping method chosen has a price', 'taxmod-sales');
+
+        return [
+            'label'   => __('Postage from', 'taxmod-sales'),
+            'control' => '<span class="taxmod-sales-postage">' . esc_html($words) . '</span> <span class="description">(' . esc_html($source) . ')</span>',
+            'hint'    => __('Follows the shipping methods: the cheapest one chosen, at today\'s price. Used for {porto} in the text and as the base of combined shipping.', 'taxmod-sales'),
+        ];
     }
 
     /** Only a draft goes; a prepared or listed offer is taken back at eBay first (D-1611). */
@@ -1285,7 +1324,7 @@ final class OfferService
     {
         $s = $this->roles();
 
-        return array_values(array_filter([$s->field('label'), (int) $s->find('fields', 'offer_channel'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), $this->field('offer_methods'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
+        return array_values(array_filter([$s->field('label'), (int) $s->find('fields', 'offer_channel'), $s->field('offer_material'), $s->field('offer_count'), $s->field('offer_price'), $this->field('offer_methods') > 0 ? 0 : $s->field('offer_postage'), $this->field('offer_methods'), (int) $s->find('fields', 'offer_category'), $s->field('offer_text')]));
     }
 
     /** A role's field id, 0 for an optional one not set on this site. */
