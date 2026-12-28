@@ -182,8 +182,8 @@ try {
 check('«Clear shipping method» takes it back', (new SalesService())->methodOf($s1) === 0);
 
 (new SalesService())->setMethod($s3, $paket);
-$label = (new StagePage(Stage::LABEL, new SalesService()))->render();
-check('«Etikett» shows the method beside the way to shipping', str_contains($label, '__sm DHL Paket 2 kg'));
+$label = (new StagePage(Stage::PACK, new SalesService()))->render();
+check('a sale stored as «Etikett» stands in «Packen» with its method', str_contains($label, '__sm DHL Paket 2 kg'));
 
 echo $bad === 0 ? "\nAll checks passed.\n" : "\n$bad check(s) failed.\n";
 exit($bad === 0 ? 0 : 1);

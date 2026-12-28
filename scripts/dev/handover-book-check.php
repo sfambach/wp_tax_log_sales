@@ -1,7 +1,8 @@
 <?php declare(strict_types=1);
 /**
- * E28 (Stefan 2026-12-18): the stock leaves at «Übergeben». Moving sales to «Übergeben» books every one not booked yet, and the
- * way back from «Übergeben» cancels the booking — stage and stock in one act. Runs against real WordPress with the stock module:
+ * E28 (Stefan 2026-12-18), Stefan 2026-12-28: the stock leaves at «Übergeben», the step from «Packen» to «Unterwegs». It books every
+ * sale not booked yet and tells the channel modules (taxmod_sales_handed_over); the way back from «Unterwegs» to «Packen» cancels the
+ * booking — stage and stock in one act. The sample sales are stored as «Etikett», as before 28.12.: they stand in «Packen». Runs against real WordPress with the stock module:
  * two sample sales (CD-7: a bulk handover moves many) take one piece each of a material that has stock.
  *
  *     php scripts/dev/handover-book-check.php [path/to/wordpress]
@@ -115,7 +116,7 @@ $acts   = static fn (int $after): array => array_map('intval', $GLOBALS['wpdb']-
 
 check('two pieces in stock', abs($pieces() - 2.0) < 1e-9, (string) $pieces());
 check('the sales can be staged and booked here', (new SalesService())->canStage() && (new SalesService())->canBook());
-check('two sample sales stand in «Etikett», not booked', $stages() === [Stage::LABEL, Stage::LABEL] && $booked() === 0, implode(',', $stages()));
+check('two sample sales stored as «Etikett» stand in «Packen», not booked', $stages() === [Stage::LABEL, Stage::LABEL] && $booked() === 0, implode(',', $stages()));
 
 echo "\n== ohne Buchungsrecht wird nichts gebucht ==\n";
 $before  = $pieces();
@@ -124,7 +125,7 @@ $deny    = static fn (array $all): array => [\TaxmodStock\WordPress\Admin\StockR
 add_filter('user_has_cap', $deny, PHP_INT_MAX);
 
 try {
-    (new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::LABEL, Stage::HANDOVER);
+    (new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::PACK, Stage::TRANSIT);
     check('the handover is refused', false);
 } catch (SalesError $e) {
     check('the handover is refused', true);
@@ -134,10 +135,18 @@ remove_filter('user_has_cap', $deny, PHP_INT_MAX);
 check('… nothing booked, the stock unchanged, both still in «Etikett»', $booked() === 0 && $pieces() === $before && $stages() === [Stage::LABEL, Stage::LABEL],
     "booked={$booked()} stock={$pieces()}/$before");
 
-echo "\n== «Übergeben» bucht, ein Akt für beide ==\n";
+echo "\n== «Übergeben» (Packen → Unterwegs) bucht, ein Akt für beide ==\n";
 $mark  = $last();
-$moved = (new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::LABEL, Stage::HANDOVER);
-check('both sales move to «Übergeben»', $moved === 2 && $stages() === [Stage::HANDOVER, Stage::HANDOVER], implode(',', $stages()));
+$told  = [];
+$tell  = static function (array $ids) use (&$told): void {
+    $told = $ids;
+};
+add_action(SalesService::HANDED_OVER, $tell);
+$moved = (new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::PACK, Stage::TRANSIT);
+remove_action(SalesService::HANDED_OVER, $tell);
+check('both sales move on to «Unterwegs»', $moved === 2 && $stages() === [Stage::TRANSIT, Stage::TRANSIT], implode(',', $stages()));
+sort($told);
+check('the channel modules hear of both', $told === [(int) min($refs['s1'], $refs['s2']), (int) max($refs['s1'], $refs['s2'])], implode(',', $told));
 check('both are booked', $booked() === 2);
 check('the stock drops by two pieces', abs($pieces() - ($before - 2.0)) < 1e-9, "{$pieces()} vs " . ($before - 2.0));
 $written = $acts($mark);
@@ -145,17 +154,17 @@ check('stage and bookings are one act', count($written) === 1, implode(',', $wri
 
 echo "\n== Rückweg storniert, ein Akt ==\n";
 $mark  = $last();
-$moved = (new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::HANDOVER, Stage::LABEL);
-check('both sales go back to «Etikett»', $moved === 2 && $stages() === [Stage::LABEL, Stage::LABEL], implode(',', $stages()));
+$moved = (new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::TRANSIT, Stage::PACK);
+check('both sales go back to «Packen»', $moved === 2 && $stages() === [Stage::PACK, Stage::PACK], implode(',', $stages()));
 check('no item is booked any more', $booked() === 0);
 check('the stock is back', abs($pieces() - $before) < 1e-9, "{$pieces()} vs $before");
 $written = $acts($mark);
 check('stage and Storno are one act', count($written) === 1, implode(',', $written));
 
 echo "\n== ein gebuchter Verkauf wird nicht zweimal gebucht ==\n";
-(new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::LABEL, Stage::HANDOVER);
-(new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::HANDOVER, Stage::TRANSIT);
-check('on to «Unterwegs» books nothing more', abs($pieces() - ($before - 2.0)) < 1e-9 && $booked() === 2, "{$pieces()}");
+(new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::PACK, Stage::TRANSIT);
+(new SalesService())->moveStage([$refs['s1'], $refs['s2']], Stage::TRANSIT, Stage::DELIVERED);
+check('on to «Zugestellt» books nothing more', abs($pieces() - ($before - 2.0)) < 1e-9 && $booked() === 2, "{$pieces()}");
 
 echo $bad === 0 ? "\nall green\n" : "\n$bad failed\n";
 exit($bad === 0 ? 0 : 1);

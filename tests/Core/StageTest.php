@@ -48,9 +48,9 @@ final class StageTest extends TestCase
         $sales = self::sales(self::STAGE_FIELD, ['02-1' => 'shipped', '02-2' => 'packed', 'K-7' => 'shipped']);
 
         self::assertSame(Stage::PACK, self::stageOf($sales, 100), 'the stored stage is not overruled by the eBay page');
-        self::assertSame(Stage::LABEL, self::stageOf($sales, 101), 'packed on the eBay page waits for its label');
+        self::assertSame(Stage::PACK, self::stageOf($sales, 101), 'packed on the eBay page stands in «Packen», where the label is made');
         self::assertSame(Stage::SOLD, self::stageOf($sales, 102), 'another channel never reads the eBay page');
-        self::assertSame([101 => Stage::LABEL], Sales::toCarryOver($sales));
+        self::assertSame([101 => Stage::PACK], Sales::toCarryOver($sales));
     }
 
     public function testWithoutTheModelChangeEverySaleIsSoldOrWhereTheEbayPageHasIt(): void
@@ -59,7 +59,7 @@ final class StageTest extends TestCase
 
         self::assertSame(Stage::DELIVERED, self::stageOf($sales, 100));
         self::assertSame(Stage::SOLD, self::stageOf($sales, 101));
-        self::assertSame([Stage::SOLD => 2, Stage::PROVIDE => 0, Stage::PACK => 0, Stage::LABEL => 0, Stage::HANDOVER => 0, Stage::TRANSIT => 0, Stage::DELIVERED => 1],
+        self::assertSame([Stage::SOLD => 2, Stage::PROVIDE => 0, Stage::PACK => 0, Stage::TRANSIT => 0, Stage::DELIVERED => 1],
             Stage::counts($sales));
     }
 
@@ -68,7 +68,7 @@ final class StageTest extends TestCase
     {
         $sales = self::sales(self::STAGE_FIELD, ['02-2' => 'packed']);
 
-        self::assertSame([Stage::SOLD => [102], Stage::PACK => [100], Stage::LABEL => [101]], Stage::grouped($sales, [100, 101, 102, 999]));
+        self::assertSame([Stage::SOLD => [102], Stage::PACK => [101, 100]], Stage::grouped($sales, [100, 101, 102, 999]));
         self::assertSame([Stage::PACK => [100]], Stage::grouped($sales, [100]), 'a stage without a chosen sale is left out');
         self::assertSame([], Stage::grouped($sales, []));
     }
@@ -87,7 +87,22 @@ final class StageTest extends TestCase
         self::assertSame(Stage::PROVIDE, Stage::next(Stage::SOLD));
         self::assertNull(Stage::next(Stage::DELIVERED));
         self::assertNull(Stage::previous(Stage::SOLD));
-        self::assertSame(Stage::LABEL, Stage::previous(Stage::HANDOVER));
         self::assertNull(Stage::fromEbay('unknown'));
+    }
+
+    /** Stefan 28.12.2026: «Etikett» and «Übergeben» are part of «Packen»; «Übergeben» is the step from «Packen» to «Unterwegs». */
+    public function testLabelAndHandoverStandInPackAndHandingOverLeadsToTransit(): void
+    {
+        self::assertSame([Stage::SOLD, Stage::PROVIDE, Stage::PACK, Stage::TRANSIT, Stage::DELIVERED], Stage::STEPS);
+        self::assertSame(Stage::PACK, Stage::step(Stage::LABEL));
+        self::assertSame(Stage::PACK, Stage::step(Stage::HANDOVER));
+        self::assertSame(Stage::TRANSIT, Stage::next(Stage::PACK));
+        self::assertSame(Stage::TRANSIT, Stage::next(Stage::LABEL), 'a sale stored as «Etikett» goes on like one in «Packen»');
+        self::assertSame(Stage::PACK, Stage::previous(Stage::TRANSIT));
+        self::assertTrue(Stage::handsOver(Stage::PACK, Stage::TRANSIT));
+        self::assertTrue(Stage::handsOver(Stage::HANDOVER, Stage::TRANSIT));
+        self::assertFalse(Stage::handsOver(Stage::PROVIDE, Stage::PACK));
+        self::assertTrue(Stage::takesBack(Stage::TRANSIT, Stage::PACK));
+        self::assertFalse(Stage::takesBack(Stage::DELIVERED, Stage::TRANSIT));
     }
 }

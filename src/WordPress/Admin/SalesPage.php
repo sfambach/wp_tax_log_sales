@@ -659,7 +659,7 @@ final class SalesPage
     /** Stefan 19.12.: why a booked item keeps its material, and the step back that frees it. */
     private static function bookedFirst(): string
     {
-        return __('Release assignment: the item is booked. First «Undo booking» (or move «Handed over» one stage back), then release.', 'taxmod-sales');
+        return __('Release assignment: the item is booked. First «Undo booking» (or move «In transit» back to «Pack»), then release.', 'taxmod-sales');
     }
 
     private function bookButton(Sale $sale, string $tab): string

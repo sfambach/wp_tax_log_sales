@@ -86,7 +86,7 @@ final class StagePage
 
         $counts = Stage::counts($sales);
         $bar    = self::bar($counts, $this->stage);
-        $shown  = array_values(array_filter($sales, fn (Sale $sale): bool => $this->stage === self::ALL || $sale->stage === $this->stage));
+        $shown  = array_values(array_filter($sales, fn (Sale $sale): bool => $this->stage === self::ALL || Stage::step($sale->stage) === $this->stage));
 
         if ($late) {
             [$handover, $delivery] = SettingsTab::overdueDays();
@@ -109,7 +109,7 @@ final class StagePage
         $names = self::names();
 
         // Nacht-Review 12.12. (D-1611): «Alle» closes the bar — the overview in which every step can be taken back too.
-        return StatusBar::process(array_map(static fn (string $stage): array => $counts === null ? [$stage, $names[$stage]] : [$stage, $names[$stage], (int) ($counts[$stage] ?? 0)], Stage::ALL),
+        return StatusBar::process(array_map(static fn (string $stage): array => $counts === null ? [$stage, $names[$stage]] : [$stage, $names[$stage], (int) ($counts[$stage] ?? 0)], Stage::STEPS),
             $active, static fn (string $stage): string => self::url($stage), [],
             $counts === null ? [self::ALL, __('All', 'taxmod-sales')] : [self::ALL, __('All', 'taxmod-sales'), (int) array_sum($counts)]);
     }
@@ -367,7 +367,7 @@ final class StagePage
             self::BULK_BACK => __('One stage back', 'taxmod-sales'),
         ] : [
             /* translators: %s: the next stage */
-            self::BULK_NEXT => $next === null ? '' : sprintf(__('Next: %s', 'taxmod-sales'), $names[$next]),
+            self::BULK_NEXT => $next === null ? '' : self::onLabel($this->stage, $next),
             /* translators: %s: the previous stage */
             self::BULK_BACK => $previous === null ? '' : sprintf(__('Back: %s', 'taxmod-sales'), $names[$previous]),
         ]);
@@ -385,8 +385,8 @@ final class StagePage
         $packing  = $this->stage === Stage::PACK && $this->service->canPack();
         [$every, $packLabels] = $packing ? $this->packingLabels($shown) : [[], []];
         $sizes    = $packing ? $this->service->sizesOf($shown) : [];
-        // 2.0 G4: the shipping method at «Packen» (chosen there) and at «Etikett» (shown beside the way to shipping).
-        $methods  = $packing || $this->stage === Stage::LABEL ? $this->service->methodsOf($shown) : [];
+        // 2.0 G4: the shipping method at «Packen», chosen in the packing dialog.
+        $methods  = $packing ? $this->service->methodsOf($shown) : [];
 
         // D-1653: what the boards of a material are delivered without, from their build orders — a hint for the packer and the listing.
         $without  = $this->service->notSuppliedOf($shown);
@@ -395,9 +395,6 @@ final class StagePage
             $items = implode('<br>', array_map(fn (SoldItem $item): string => esc_html(ListPage::number($item->count, 2) . ' × ') . SalesPage::itemName($item)
                 . ($free === null ? '' : $this->lies($item, $free, $labels))
                 . ($item->material === null || ! isset($without[$item->material]) ? '' : '<br><span class="description"><strong>' . esc_html(implode(' · ', $without[$item->material])) . '</strong></span>'), $sale->items));
-            $method = $this->stage === Stage::LABEL ? $this->methodText($methods[$sale->id] ?? null) : '';
-            $items .= $method === '' ? '' : '<br>' . $method;
-
             $rows .= ListPage::row(self::FORM, (string) $sale->id, [
                 SalesPage::saleCell($sale),
                 ListPage::dateCell($sale->day()),
@@ -405,7 +402,7 @@ final class StagePage
                 $items,
                 ...($packing ? [$this->packingCell($sale, $every, $packLabels, $this->service->canSize() ? ($sizes[$sale->id] ?? ['chosen' => 0, 'suggested' => 0]) : null,
                     $this->service->canMethod() ? ($methods[$sale->id] ?? ['chosen' => 0, 'ebay' => 0]) : null)] : []),
-                ...($all ? [Link::to(self::url($sale->stage), $names[$sale->stage])] : []),
+                ...($all ? [Link::to(self::url(Stage::step($sale->stage)), $names[Stage::step($sale->stage)])] : []),
             ], $this->stepButtons($sale, $all ? Stage::previous($sale->stage) : $previous, $all ? Stage::next($sale->stage) : $next, $locked)
                 . ($sale->stage === Stage::SOLD ? ' ' . $sales->wayBack($sale, $this->stage) : ''),
                 ListPage::lazyDetails(SalesPage::DETAILS, ['sale' => (string) $sale->id, 'tab' => 'all', 'stage' => $this->stage]));
@@ -525,15 +522,24 @@ final class StagePage
     {
         $names = self::names();
         $id    = (string) $sale->id;
-        /* translators: %s: the next stage */
-        $on    = $next === null ? '' : sprintf(__('Next: %s', 'taxmod-sales'), $names[$next]);
+        $on    = $next === null ? '' : self::onLabel($sale->stage, $next);
         /* translators: %s: the previous stage */
         $back  = $previous === null ? '' : sprintf(__('Back: %s', 'taxmod-sales'), $names[$previous]);
         $why   = static fn (string $label): string => $locked === '' ? '' : $label . ' – ' . $locked;
 
         return ($next === null ? '' : ListPage::iconButton('arrow-right-alt', $on, '', 'do', 'next:' . $id, self::STEP_FORM, $why($on), primary: true))
             . ($previous === null ? '' : ' ' . ListPage::iconButton(ListPage::ICON_UNDO, $back, '', 'do', 'back:' . $id, self::STEP_FORM, $why($back)))
-            . ($sale->stage === Stage::LABEL ? self::shippingLink($sale->id) : '');
+            . (Stage::step($sale->stage) === Stage::PACK ? self::shippingLink($sale->id) : '');
+    }
+
+    /**
+     * The step on, named: «Übergeben» from «Packen» (Stefan 28.12.2026: the parcel goes to the carrier, the stock leaves, the
+     * platform hears of it), otherwise «Next: <stage>».
+     */
+    private static function onLabel(string $from, string $next): string
+    {
+        /* translators: %s: the next stage */
+        return Stage::handsOver($from, $next) ? __('Hand over: goods issue, parcel in transit', 'taxmod-sales') : sprintf(__('Next: %s', 'taxmod-sales'), self::names()[$next]);
     }
 
     /**
@@ -638,7 +644,8 @@ final class StagePage
     {
         $raw = sanitize_key($raw);
 
-        return in_array($raw, [...Stage::ALL, self::ALL], true) ? $raw : null;
+        // An old address names «Etikett» or «Übergeben»; both stand in «Packen» now (Stefan 28.12.2026).
+        return in_array($raw, [...Stage::ALL, self::ALL], true) ? ($raw === self::ALL ? $raw : Stage::step($raw)) : null;
     }
 
     /** @return array<string, string> stage → its name on screen and in the navigation */
@@ -646,10 +653,8 @@ final class StagePage
     {
         return [
             Stage::SOLD      => __('Sold', 'taxmod-sales'),
-            Stage::PROVIDE   => __('Make ready', 'taxmod-sales'),
+            Stage::PROVIDE   => __('Staging', 'taxmod-sales'),
             Stage::PACK      => __('Pack', 'taxmod-sales'),
-            Stage::LABEL     => __('Label', 'taxmod-sales'),
-            Stage::HANDOVER  => __('Handed over', 'taxmod-sales'),
             Stage::TRANSIT   => __('In transit', 'taxmod-sales'),
             Stage::DELIVERED => __('Delivered', 'taxmod-sales'),
         ];
@@ -662,10 +667,8 @@ final class StagePage
             self::ALL        => __('All sales with their stage. Every step can be moved forward and back here, singly or for several.', 'taxmod-sales'),
             Stage::SOLD      => __('New sales of all channels. Next as soon as the goods are to be staged.', 'taxmod-sales'),
             Stage::PROVIDE   => __('Pick the goods and put them on the goods-out place.', 'taxmod-sales'),
-            Stage::PACK      => __('Pack the staged goods, add inserts.', 'taxmod-sales'),
-            Stage::LABEL     => __('Buy postage and print the label (shipping). Printed is not yet shipped.', 'taxmod-sales'),
-            Stage::HANDOVER  => __('Parcel is ready. Next only once it is in the mailbox or shop.', 'taxmod-sales'),
-            Stage::TRANSIT   => __('Handed over, in transit with the carrier.', 'taxmod-sales'),
+            Stage::PACK      => __('Pack the staged goods, add inserts, buy postage and print the label. «Hand over» only once the parcel is in the mailbox or shop: the stock leaves and the platform hears of it.', 'taxmod-sales'),
+            Stage::TRANSIT   => __('Handed over, in transit with the carrier. Back to «Pack» cancels the goods issue.', 'taxmod-sales'),
             default          => __('Arrived at the buyer.', 'taxmod-sales'),
         };
     }

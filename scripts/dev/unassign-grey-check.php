@@ -109,7 +109,7 @@ $row     = static function () use ($refs): string {
 
     return (string) (new ReflectionMethod(SalesPage::class, 'unassignButton'))->invoke(new SalesPage($service), $service->sale($refs['s1']), '');
 };
-$hint    = __('Release assignment: the item is booked. First «Undo booking» (or move «Handed over» one stage back), then release.', 'taxmod-sales');
+$hint    = __('Release assignment: the item is booked. First «Undo booking» (or move «In transit» back to «Pack»), then release.', 'taxmod-sales');
 $grey    = static fn (string $html): bool => str_contains($html, 'disabled title="' . esc_attr($hint) . '"');
 $active  = static fn (string $html): bool => (bool) preg_match('/name="do" value="unassign(_sale)?"/', $html);
 
@@ -122,7 +122,7 @@ $html = $row();
 check('the row offers an active «Release assignment»', $active($html) && ! $grey($html), $html);
 
 echo "\n== gebucht: grau mit Rückweg-Hinweis ==\n";
-(new SalesService())->moveStage([$refs['s1']], Stage::LABEL, Stage::HANDOVER);
+(new SalesService())->moveStage([$refs['s1']], Stage::PACK, Stage::TRANSIT);
 check('the item is booked', array_filter((new SalesService())->sale($refs['s1'])->items, static fn ($i): bool => $i->isBooked()) !== []);
 $html = $details();
 check('the item shows «Release assignment» grey, naming «Undo booking»', $grey($html) && ! $active($html), $html);

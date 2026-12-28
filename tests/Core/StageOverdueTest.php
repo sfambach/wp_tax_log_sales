@@ -17,7 +17,8 @@ final class StageOverdueTest extends TestCase
             5 => [Stage::LABEL, 'unknown'],
         ], '2026-12-24');
 
-        self::assertSame(['handover' => 1, 'delivery' => 1], $late);
+        // A sale stored as «Übergeben» (before 28.12.2026) stands in «Packen»: its parcel is not with the carrier yet.
+        self::assertSame(['handover' => 2, 'delivery' => 1], $late);
     }
 
     public function testTakesTheDeadlinesGiven(): void
