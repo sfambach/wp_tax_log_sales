@@ -2,6 +2,7 @@
 
 namespace TaxmodSales\WordPress\Admin;
 
+use Taxmod\Core\Renderer\Control;
 use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\WordPress\Admin\Link;
@@ -9,6 +10,7 @@ use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Admin\RecordPick;
+use Taxmod\WordPress\Draw\ControlMarkup;
 use TaxmodSales\Core\Packing;
 use TaxmodSales\Core\PackingLine;
 use TaxmodSales\Core\Sale;
@@ -307,7 +309,8 @@ final class StagePage
 
         return '<h4>' . esc_html__('Shipping method', 'taxmod-sales') . '</h4><p class="description">' . esc_html($hint) . '</p>'
             . '<div class="taxmod-sales-pack-controls">' . RecordPick::field('shipping_method', $tree, $taken > 0 ? $taken : null, $form, true, __('Shipping method', 'taxmod-sales')) . '</div>'
-            . '<p>' . ListPage::button(__('Save shipping method', 'taxmod-sales'), '', false, 'packing_do', 'method:' . $sale->id, $form)
+            // Design-Nachtcheck 28.12. (G28): saving is the disk, through the renderer.
+            . '<p>' . ControlMarkup::button(Control::saving('packing_do', 'method:' . $sale->id, __('Save shipping method', 'taxmod-sales'), __('Save shipping method', 'taxmod-sales'), form: $form))
             . ($method['chosen'] > 0 ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Clear shipping method', 'taxmod-sales'), '', 'packing_do', 'unmethod:' . $sale->id, $form) : '') . '</p>';
     }
 
