@@ -26,7 +26,9 @@ final class SettingsTab
     public static function register(mixed $tabs): array
     {
         return (is_array($tabs) ? $tabs : []) + [self::SLUG => [
-            'title'   => __('Sales', 'taxmod-sales'),
+            // Stefan 28.12.2026 (card «Ja, 6 Seiten»): «Verkauf» under Einstellungen › Prozesse.
+            'title'   => __('Sale', 'taxmod-sales'),
+            'process' => 'sales',
             'version' => Plugin::VERSION,
             'render'  => self::render(...),
             'save'    => self::save(...),
