@@ -55,3 +55,28 @@
 		}
 	});
 }());
+
+/** «Anpassen» (Stefan 28.12.2026): opens the description field of its form, puts the cursor in it and goes away. */
+document.addEventListener('taxmod:action', function (event) {
+	'use strict';
+
+	if (event.detail.action !== 'taxmod-offer-adapt') {
+		return;
+	}
+	var button = event.detail.button;
+	var form   = button.form || button.closest('form');
+	var text   = form ? form.querySelector('.taxmod-offer-text') : null;
+
+	event.detail.done();
+	if (! text) {
+		return;
+	}
+	text.hidden = false;
+	button.hidden = true;
+	var field = text.querySelector('textarea');
+	if (field) {
+		field.dispatchEvent(new Event('input', { bubbles: true }));
+		field.focus();
+		field.setSelectionRange(field.value.length, field.value.length);
+	}
+});
