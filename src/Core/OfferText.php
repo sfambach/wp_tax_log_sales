@@ -14,7 +14,7 @@ namespace TaxmodSales\Core;
 final class OfferText
 {
     /** The placeholders a block may use, for the hint beside the blocks. */
-    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn', 'versandarten', 'nicht_dabei', 'meine_angebote', '?gebaut', '?leerplatine'];
+    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn', 'versandarten', 'nicht_dabei', 'meine_angebote', '?gebaut', '?leerplatine', '?ein_versand', '?mehr_versand'];
 
     /** E14/E24: what the material is — a board built here, a bare board of a revision, or something else (bought). */
     public const BUILT = 'built';
@@ -82,8 +82,9 @@ final class OfferText
     /**
      * @param string       $kind        {@see self::BUILT}, {@see self::BARE} or '' (E14)
      * @param list<string> $notSupplied E24: the positions the boards are delivered without, «JP1 (Jumper)»
+     * @param int          $methodCount Stefan 28.12.: how many shipping methods the buyer chooses from
      */
-    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', string $methods = '', string $kind = '', array $notSupplied = [], string $sellerItems = ''): array
+    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', string $methods = '', string $kind = '', array $notSupplied = [], string $sellerItems = '', int $methodCount = 0): array
     {
         $euro   = static fn (?float $v): string => $v === null ? '' : number_format($v, 2, ',', '.') . ' €';
         $use    = $consumables !== null && $consumables > 0 ? $consumables : null;
@@ -108,6 +109,10 @@ final class OfferText
             'meine_angebote' => trim($sellerItems),
             'gebaut'       => $kind === self::BUILT ? '1' : '',
             'leerplatine'  => $kind === self::BARE ? '1' : '',
+            // Stefan 28.12.: one shipping method names its postage, several say «plus shipping as you choose» (and the risk of a
+            // letter without tracking) — «{?ein_versand}», «{?mehr_versand}».
+            'ein_versand'  => $methodCount <= 1 ? '1' : '',
+            'mehr_versand' => $methodCount >= 2 ? '1' : '',
         ];
     }
 
