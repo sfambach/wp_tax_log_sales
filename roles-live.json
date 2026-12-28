@@ -27,6 +27,9 @@
     "sale_fees": 149000110079,
     "sale_refund": 149000110168,
     "item_price": 149000110068,
-    "sale_shipping_method": 149000112505
+    "sale_shipping_method": 149000112505,
+    "offer_main": 149000112514,
+    "offer_cap": 149000112515,
+    "offer_shown": 149000112516
   }
 }
