@@ -38,8 +38,11 @@ final class OfferService
 
     /** The defaults of a new offer: postage of a board with tracking (D-984) and his packing estimate (2026-12-04). */
     public const DEFAULTS = 'taxmod_sales_offer_defaults';
+    /** The company record of eBay, the offers' channel when none is chosen (Stefan 28.12.). */
+    private const EBAY_COMPANY = 'taxmod_sales_ebay_company';
     /** D-1425: the frozen calculation of a built board at the stock; Fertigung: what the consumables cover (Stefan 06.12.). */
     private const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
+    private const SELLER_ITEMS = 'taxmod_ebay_seller_items';
     private const CONSUMABLES = 'taxmod_manufacturing_consumables';
     /** D-1728: the stock's purchase price per piece in euro of lots (lot value, else its purchase's price). */
     private const LOT_PRICES = 'taxmod_stock_lot_prices';
@@ -113,6 +116,29 @@ final class OfferService
         $words    = $this->ask(fn (): array => ModelDoor::shared()->fieldWords([$offer->id], [$relation]));
 
         return trim((string) ($words[$relation][$offer->id] ?? ''));
+    }
+
+    /**
+     * Stefan 28.12. («eBay als Kanal vorbelegt»): the company record that stands for eBay — kept once found, found as the channel
+     * of an offer the channels read as eBay. 0 while no offer names it yet (then the field stays empty, which means eBay too).
+     */
+    private function ebayCompany(): int
+    {
+        $kept = (int) get_option(self::EBAY_COMPANY, 0);
+
+        if ($kept > 0) {
+            return $kept;
+        }
+
+        foreach ($this->offers() as $offer) {
+            if ($offer->company !== null && Channels::forCompany($this->companyName($offer))?->key() === Channels::DEFAULT) {
+                update_option(self::EBAY_COMPANY, (int) $offer->company, false);
+
+                return (int) $offer->company;
+            }
+        }
+
+        return 0;
     }
 
     /** '' when the offer's channel can take it now, else why not. */
@@ -326,7 +352,8 @@ final class OfferService
                     (string) $s->field('label')          => $title,
                     (string) $s->field('offer_material') => (string) $material,
                     (string) $s->field('offer_text')     => $text,
-                ] + ($methods === [] ? [] : [(string) $this->field('offer_methods') => array_map('strval', $methods)])],
+                ] + ($methods === [] ? [] : [(string) $this->field('offer_methods') => array_map('strval', $methods)])
+                  + ($this->field('offer_channel') > 0 && $this->ebayCompany() > 0 ? [(string) $this->field('offer_channel') => (string) $this->ebayCompany()] : [])],
             ]);
             $id = (int) ($answer['refs']['offer'] ?? 0);
 
@@ -395,23 +422,48 @@ final class OfferService
      * The modeller's own controls for the offer's fields, the material chosen with its record choice (D-1250), each under the
      * field's own name from the field catalogue (Stefan 05.12.: «man weiß nicht, woher die Werte kommen»).
      *
-     * @return list<array{label: string, control: string}>
+     * @return list<array{label: string, control: string, field: int}>
      */
     public function controls(int $id, string $formId): array
     {
         $s        = $this->roles();
         $door     = ModelDoor::shared();
-        $controls = $door->controls($s->node('offer'), $this->editable(), 'offer_fields', $formId, $id);
+        // Stefan 28.12.: an offer without a channel is an eBay offer (D-1487: none = eBay) — the form shows eBay in the field,
+        // and saving the form keeps it; nothing is written before.
+        $channel  = (int) $s->find('fields', 'offer_channel');
+        $preset   = $channel > 0 && $this->offer($id)->company === null && ($ebay = $this->ebayCompany()) > 0 ? [$channel => (string) $ebay] : [];
+        $controls = $door->controls($s->node('offer'), $this->editable(), 'offer_fields', $formId, $id, $preset);
         $names    = $this->ask(fn (): array => $door->fields($s->node('offer')));
         $rows     = [];
 
         foreach ($this->editable() as $field) {
             if (isset($controls[$field])) {
-                $rows[] = ['label' => (string) ($names[$field]['name'] ?? ''), 'control' => (string) $controls[$field]];
+                $rows[] = ['label' => (string) ($names[$field]['name'] ?? ''), 'control' => (string) $controls[$field], 'field' => (int) $field];
             }
         }
 
         return $rows;
+    }
+
+    /**
+     * Stefan 28.12.2026: whether the offer's text was written by hand — it differs from what the offer blocks give for the offer as
+     * it stands. Only then does refilling ask first and is the text field shown open; an empty text is nobody's own.
+     */
+    public function ownText(Offer $offer): bool
+    {
+        if ($offer->material === null || trim($offer->text) === '') {
+            return false;
+        }
+
+        $norm = static fn (string $t): string => trim(str_replace(["\r\n", "\r"], "\n", $t));
+
+        return $norm($offer->text) !== $norm($this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage, $offer->methods));
+    }
+
+    /** The field the offer's text is kept in — the preview beside the form follows what is typed into it (Stefan 28.12.). */
+    public function textField(): string
+    {
+        return (string) $this->roles()->field('offer_text');
     }
 
     /** @param array<int|string, mixed> $submitted `$_POST['offer']` */
@@ -426,13 +478,20 @@ final class OfferService
         $sent   = isset($keep[$field]) && ! is_array($keep[$field]) ? (string) $keep[$field] : null;
         $follow = $before->material !== null && OfferText::follows($before->text, $this->compose($before->material, $before->title, $before->count, $before->price, $before->postage, $before->methods), $sent);
 
-        if ($keep !== []) {
-            $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : (string) $v, $keep)]]);
-        }
+        // Prüftor 28.12.: the new values and the text that follows them are one act — one «Rückgängig» takes both back. The text
+        // is composed from the offer as it reads after the first write, inside the same act (a number arrives as unit parts, which
+        // only the modeller turns into the stored amount).
+        ModelDoor::inAct(function () use ($id, $keep, $follow, $field): void {
+            if ($keep !== []) {
+                $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : (string) $v, $keep)]]);
+            }
 
-        $this->offers = null;
+            $this->offers = null;
 
-        if ($follow) {
+            if (! $follow) {
+                return;
+            }
+
             $after = $this->offer($id);
             $text  = $after->material === null ? '' : $this->compose($after->material, $after->title, $after->count, $after->price, $after->postage, $after->methods);
 
@@ -440,7 +499,7 @@ final class OfferService
                 $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $field => $text]]]);
                 $this->offers = null;
             }
-        }
+        });
     }
 
     /** Only a draft goes; a prepared or listed offer is taken back at eBay first (D-1611). */
@@ -939,6 +998,14 @@ final class OfferService
 
     /** The text from the standard texts, filled with what the model knows of the material. */
     /** @param list<int> $methods */
+    /** Stefan 28.12.: where his other offers are, from the eBay module (`taxmod_ebay_seller_items`); '' without it. */
+    private static function sellerItems(): string
+    {
+        $address = has_filter(self::SELLER_ITEMS) ? apply_filters(self::SELLER_ITEMS, '') : '';
+
+        return is_string($address) && str_starts_with($address, 'https://') ? $address : '';
+    }
+
     private function compose(int $material, string $title, float $count, ?float $price, ?float $postage, array $methods = []): string
     {
         [$description, $project, $repository] = $this->origin($material);
@@ -946,7 +1013,7 @@ final class OfferService
         $kind = $this->kindOf($material);
 
         return OfferText::compose($this->blocks($this->usesOf($material, $kind)), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
-            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods)), $kind, $this->notSupplied($material)));
+            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods)), $kind, $this->notSupplied($material), self::sellerItems()));
     }
 
     /**
@@ -1099,6 +1166,21 @@ final class OfferService
                     $p       = get_post($post);
                     $excerpt = OfferText::excerpt($p instanceof \WP_Post ? ($p->post_excerpt !== '' ? $p->post_excerpt : $p->post_content) : '');
                     break 2;
+                }
+            }
+        }
+
+        // Stefan 28.12.: without a published post the buyer still learns what it is — the short description of the project,
+        // else of the board, the revision or the material (field «Beschreibung»), words only as for a post.
+        $about = $find('description');
+
+        if ($excerpt === '' && $about !== null) {
+            foreach ([...array_map(static fn (int $level): array => $all[$level] ?? [], array_reverse($levels)), $values] as $record) {
+                $text = trim((string) ($record[$about][0] ?? ''));
+
+                if ($text !== '') {
+                    $excerpt = OfferText::excerpt($text);
+                    break;
                 }
             }
         }

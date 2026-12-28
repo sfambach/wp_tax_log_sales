@@ -4,7 +4,7 @@ namespace TaxmodSales\Core\Channel;
 
 /**
  * The offer's text as BBCode for forums (Shop S2, AmiBay & Co.): the same rules as the eBay text — paragraphs, **bold**,
- * lines «- » as a list.
+ * lines «- » as a list, «[words](https://…)» a link.
  */
 final class BBCode
 {
@@ -31,6 +31,7 @@ final class BBCode
 
     private static function inline(string $line): string
     {
-        return (string) preg_replace('~\*\*(.+?)\*\*~u', '[b]$1[/b]', $line);
+        // Stefan 28.12.: «[words](https://…)» as a forum link.
+        return (string) preg_replace(['~\*\*(.+?)\*\*~u', '~\[([^\]\n]+)\]\((https://[^\s)]+)\)~u'], ['[b]$1[/b]', '[url=$2]$1[/url]'], $line);
     }
 }

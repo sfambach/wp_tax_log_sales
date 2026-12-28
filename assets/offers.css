@@ -1,0 +1,12 @@
+/* Stefan 28.12.2026 (offer 147582): the preview row under the description, set off by a line on its left. */
+.taxmod-offer-preview {
+	border-left: 3px solid var(--taxmod-accent, #2271b1);
+	padding-left: 16px;
+}
+.taxmod-offer-preview > :first-child {
+	margin-top: 0;
+}
+/* The description row stays out of sight until «Anpassen» opens it (a text untouched by hand). */
+.taxmod-form-row:has(> .taxmod-form-field > .taxmod-offer-text[hidden]) {
+	display: none;
+}
