@@ -73,6 +73,15 @@ final class OfferTest extends TestCase
         self::assertSame('10', $rows[0]['position']);
     }
 
+    public function testTextFollowsOnlyWhileUntouched(): void
+    {
+        self::assertTrue(OfferText::follows("A\nB", "A\r\nB ", null));
+        self::assertTrue(OfferText::follows("A\nB", "A\nB", "A\r\nB"));
+        self::assertFalse(OfferText::follows("A\nB mine", "A\nB", null));
+        self::assertFalse(OfferText::follows("A\nB", "A\nB", "A\nC"));
+        self::assertFalse(OfferText::follows('', '', null));
+    }
+
     public function testALineWithoutItsValueFallsAway(): void
     {
         $text = OfferText::compose(["**{titel}**\n\n{beschreibung}", "Projekt «{projekt}».\nAuf GitHub «{github}».", 'Fest'], ['titel' => 'Voltage Blaster', 'beschreibung' => '', 'projekt' => 'Voltage Blaster', 'github' => '']);

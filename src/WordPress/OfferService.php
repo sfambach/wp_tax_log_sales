@@ -417,16 +417,30 @@ final class OfferService
     /** @param array<int|string, mixed> $submitted `$_POST['offer']` */
     public function save(int $id, array $submitted): void
     {
-        $this->offer($id);
-        $s     = $this->roles();
-        $typed = $this->ask(fn (): array => ModelDoor::shared()->typed($s->node('offer'), $submitted));
-        $keep  = array_intersect_key($typed, array_flip($this->editable()));
+        $before = $this->offer($id);
+        $s      = $this->roles();
+        $typed  = $this->ask(fn (): array => ModelDoor::shared()->typed($s->node('offer'), $submitted));
+        $keep   = array_intersect_key($typed, array_flip($this->editable()));
+        $field  = $s->field('offer_text');
+        // Stefan 28.12.: a text untouched by hand follows a new price, postage or quantity; a text changed by hand stays.
+        $sent   = isset($keep[$field]) && ! is_array($keep[$field]) ? (string) $keep[$field] : null;
+        $follow = $before->material !== null && OfferText::follows($before->text, $this->compose($before->material, $before->title, $before->count, $before->price, $before->postage, $before->methods), $sent);
 
         if ($keep !== []) {
             $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : (string) $v, $keep)]]);
         }
 
         $this->offers = null;
+
+        if ($follow) {
+            $after = $this->offer($id);
+            $text  = $after->material === null ? '' : $this->compose($after->material, $after->title, $after->count, $after->price, $after->postage, $after->methods);
+
+            if ($text !== '' && $text !== $after->text) {
+                $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $field => $text]]]);
+                $this->offers = null;
+            }
+        }
     }
 
     /** Only a draft goes; a prepared or listed offer is taken back at eBay first (D-1611). */
