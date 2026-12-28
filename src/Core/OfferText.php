@@ -14,7 +14,7 @@ namespace TaxmodSales\Core;
 final class OfferText
 {
     /** The placeholders a block may use, for the hint beside the blocks. */
-    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn', 'versandarten', 'nicht_dabei', '?gebaut', '?leerplatine'];
+    public const PLACEHOLDERS = ['titel', 'beschreibung', 'projekt', 'github', 'anzahl', 'preis', 'porto', 'material', 'verpackung', 'verbrauch', 'verbrauch_inhalt', 'gewinn', 'versandarten', 'nicht_dabei', 'meine_angebote', '?gebaut', '?leerplatine', '?ein_versand', '?mehr_versand'];
 
     /** E14/E24: what the material is — a board built here, a bare board of a revision, or something else (bought). */
     public const BUILT = 'built';
@@ -74,6 +74,21 @@ final class OfferText
     }
 
     /**
+     * Stefan 28.12.: after a change of price, postage or quantity the text follows by itself — but only while it is still the
+     * text the blocks gave (nobody changed it by hand) and the same save does not change the text itself.
+     *
+     * @param string      $stored    the text as it stands before the save
+     * @param string      $composed  what the blocks give with the facts before the save
+     * @param string|null $submitted the text sent with the save, null when the form did not carry it
+     */
+    public static function follows(string $stored, string $composed, ?string $submitted): bool
+    {
+        $same = static fn (string $a, string $b): bool => trim(str_replace("\r\n", "\n", $a)) === trim(str_replace("\r\n", "\n", $b));
+
+        return $stored !== '' && $same($stored, $composed) && ($submitted === null || $same($submitted, $stored));
+    }
+
+    /**
      * The facts as text: euro with a comma, the profit what is left of the price after the board, the packing and the
      * consumables (Stefan 06.12.: solder, flux, power … flat per solder joint; none for a bought item, so its line drops out).
      *
@@ -82,8 +97,9 @@ final class OfferText
     /**
      * @param string       $kind        {@see self::BUILT}, {@see self::BARE} or '' (E14)
      * @param list<string> $notSupplied E24: the positions the boards are delivered without, «JP1 (Jumper)»
+     * @param int          $methodCount Stefan 28.12.: how many shipping methods the buyer chooses from
      */
-    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', string $methods = '', string $kind = '', array $notSupplied = []): array
+    public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', string $methods = '', string $kind = '', array $notSupplied = [], string $sellerItems = '', int $methodCount = 0): array
     {
         $euro   = static fn (?float $v): string => $v === null ? '' : number_format($v, 2, ',', '.') . ' €';
         $use    = $consumables !== null && $consumables > 0 ? $consumables : null;
@@ -104,8 +120,14 @@ final class OfferText
             'gewinn'       => $euro($profit),
             'versandarten' => $methods,
             'nicht_dabei'  => implode(', ', array_values(array_unique(array_filter(array_map('trim', $notSupplied))))),
+            // Stefan 28.12.: the address of his other offers at eBay, for a block line «[meine anderen Angebote]({meine_angebote})».
+            'meine_angebote' => trim($sellerItems),
             'gebaut'       => $kind === self::BUILT ? '1' : '',
             'leerplatine'  => $kind === self::BARE ? '1' : '',
+            // Stefan 28.12.: one shipping method names its postage, several say «plus shipping as you choose» (and the risk of a
+            // letter without tracking) — «{?ein_versand}», «{?mehr_versand}».
+            'ein_versand'  => $methodCount <= 1 ? '1' : '',
+            'mehr_versand' => $methodCount >= 2 ? '1' : '',
         ];
     }
 

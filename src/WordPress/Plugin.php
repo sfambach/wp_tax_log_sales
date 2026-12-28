@@ -33,7 +33,16 @@ final class Plugin
      * the rights table with 0.2.237 (D-1585); every button through ListPage::button with 0.2.304 (R12, D-1661);
      * Bar, Table and StatusBar with 0.2.313 (D-1665).
      */
-    public const MIN_MODELLER = '1.9.11'; // a tab's `process` (Einstellungen › Prozesse, D-1861). Before 1.9.0: Logistik 1.0: every logistics module needs Modeller 1.0. Before: Screen::list sections, head-less lists, tiles (wp-taxonomy-modeler#892);
+    public const MIN_MODELLER = '1.9.11'; // a tab's `process` (Einstellungen › Prozesse, D-1861); D-1862: shipping methods show price and format in the offer's choice. Logistik 1.0: every logistics module needs Modeller 1.0. Before: Screen::list sections, head-less lists, tiles (wp-taxonomy-modeler#892);
+
+    /** F62 (Stefan 28.12.2026): from this modeller on a step form marked `data-taxmod-leaves` asks before unsaved changes go (wp-taxonomy-modeler#1021); the Prüftor sets the released version. */
+    public const LEAVES_MODELLER = '1.9.10';
+
+    /** ` data-taxmod-leaves` for a step form where the modeller asks on it, else nothing (Angebot bearbeiten, Packen). */
+    public static function leaves(): string
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::LEAVES_MODELLER, '>=') ? ' data-taxmod-leaves' : '';
+    }
 
     /** D-1690: sale numbers → their items' instruction addresses, see {@see SalesService::instructionsOf()}. */
     public const INSTRUCTIONS = 'taxmod_sales_instructions';

@@ -510,7 +510,8 @@ final class StagePage
     /** The one form every row's step buttons submit; it stands outside the table so the buttons sit in the Actions cell (Prüftor 20.11.). */
     private function stepForm(): string
     {
-        return '<form method="post" id="' . esc_attr(self::STEP_FORM) . '" hidden action="' . esc_url(admin_url('admin-post.php')) . '">'
+        // F62 (Stefan 28.12.2026): a step asks first while a shipping method or other packing choice is unsaved.
+        return '<form method="post" id="' . esc_attr(self::STEP_FORM) . '" hidden action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodSales\WordPress\Plugin::leaves() . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">'
             . '<input type="hidden" name="stage" value="' . esc_attr($this->stage) . '">' . $this->boxField(self::STEP_FORM) . '</form>';
     }
