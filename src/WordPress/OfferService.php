@@ -1098,6 +1098,21 @@ final class OfferService
             }
         }
 
+        // Stefan 28.12.: without a published post the buyer still learns what it is — the short description of the project,
+        // else of the board, the revision or the material (field «Beschreibung»), words only as for a post.
+        $about = $find('description');
+
+        if ($excerpt === '' && $about !== null) {
+            foreach ([...array_map(static fn (int $level): array => $all[$level] ?? [], array_reverse($levels)), $values] as $record) {
+                $text = trim((string) ($record[$about][0] ?? ''));
+
+                if ($text !== '') {
+                    $excerpt = OfferText::excerpt($text);
+                    break;
+                }
+            }
+        }
+
         return [
             $excerpt,
             $project > 0 ? (string) ($all[$project][$label][0] ?? '') : '',
