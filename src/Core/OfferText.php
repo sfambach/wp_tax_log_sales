@@ -74,6 +74,21 @@ final class OfferText
     }
 
     /**
+     * Stefan 28.12.: after a change of price, postage or quantity the text follows by itself — but only while it is still the
+     * text the blocks gave (nobody changed it by hand) and the same save does not change the text itself.
+     *
+     * @param string      $stored    the text as it stands before the save
+     * @param string      $composed  what the blocks give with the facts before the save
+     * @param string|null $submitted the text sent with the save, null when the form did not carry it
+     */
+    public static function follows(string $stored, string $composed, ?string $submitted): bool
+    {
+        $same = static fn (string $a, string $b): bool => trim(str_replace("\r\n", "\n", $a)) === trim(str_replace("\r\n", "\n", $b));
+
+        return $stored !== '' && $same($stored, $composed) && ($submitted === null || $same($submitted, $stored));
+    }
+
+    /**
      * The facts as text: euro with a comma, the profit what is left of the price after the board, the packing and the
      * consumables (Stefan 06.12.: solder, flux, power … flat per solder joint; none for a bought item, so its line drops out).
      *

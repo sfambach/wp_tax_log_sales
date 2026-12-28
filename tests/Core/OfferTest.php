@@ -73,6 +73,15 @@ final class OfferTest extends TestCase
         self::assertSame('10', $rows[0]['position']);
     }
 
+    public function testTextFollowsOnlyWhileUntouched(): void
+    {
+        self::assertTrue(OfferText::follows("A\nB", "A\r\nB ", null));
+        self::assertTrue(OfferText::follows("A\nB", "A\nB", "A\r\nB"));
+        self::assertFalse(OfferText::follows("A\nB mine", "A\nB", null));
+        self::assertFalse(OfferText::follows("A\nB", "A\nB", "A\nC"));
+        self::assertFalse(OfferText::follows('', '', null));
+    }
+
     public function testSellerItemsLinkOrItsLineFallsAway(): void
     {
         $block = "Schau gern auch in [meine anderen Angebote]({meine_angebote}).\nViel Spaß!";

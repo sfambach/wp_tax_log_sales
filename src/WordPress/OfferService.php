@@ -469,16 +469,37 @@ final class OfferService
     /** @param array<int|string, mixed> $submitted `$_POST['offer']` */
     public function save(int $id, array $submitted): void
     {
-        $this->offer($id);
-        $s     = $this->roles();
-        $typed = $this->ask(fn (): array => ModelDoor::shared()->typed($s->node('offer'), $submitted));
-        $keep  = array_intersect_key($typed, array_flip($this->editable()));
+        $before = $this->offer($id);
+        $s      = $this->roles();
+        $typed  = $this->ask(fn (): array => ModelDoor::shared()->typed($s->node('offer'), $submitted));
+        $keep   = array_intersect_key($typed, array_flip($this->editable()));
+        $field  = $s->field('offer_text');
+        // Stefan 28.12.: a text untouched by hand follows a new price, postage or quantity; a text changed by hand stays.
+        $sent   = isset($keep[$field]) && ! is_array($keep[$field]) ? (string) $keep[$field] : null;
+        $follow = $before->material !== null && OfferText::follows($before->text, $this->compose($before->material, $before->title, $before->count, $before->price, $before->postage, $before->methods), $sent);
 
-        if ($keep !== []) {
-            $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : (string) $v, $keep)]]);
-        }
+        // Prüftor 28.12.: the new values and the text that follows them are one act — one «Rückgängig» takes both back. The text
+        // is composed from the offer as it reads after the first write, inside the same act (a number arrives as unit parts, which
+        // only the modeller turns into the stored amount).
+        ModelDoor::inAct(function () use ($id, $keep, $follow, $field): void {
+            if ($keep !== []) {
+                $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : (string) $v, $keep)]]);
+            }
 
-        $this->offers = null;
+            $this->offers = null;
+
+            if (! $follow) {
+                return;
+            }
+
+            $after = $this->offer($id);
+            $text  = $after->material === null ? '' : $this->compose($after->material, $after->title, $after->count, $after->price, $after->postage, $after->methods);
+
+            if ($text !== '' && $text !== $after->text) {
+                $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $field => $text]]]);
+                $this->offers = null;
+            }
+        });
     }
 
     /** Only a draft goes; a prepared or listed offer is taken back at eBay first (D-1611). */
