@@ -25,7 +25,7 @@ final class Offers
      * {@see self::of()} answers 0 for one that is not set.
      */
     public const OPTIONAL_ROLES = [
-        'fields' => ['offer_category', 'block_position', 'project_repository', 'offer_channel', 'offer_methods', 'block_usage'],
+        'fields' => ['offer_category', 'block_position', 'project_repository', 'offer_channel', 'offer_methods', 'block_usage', 'offer_main', 'offer_cap', 'offer_shown'],
     ];
 
     /**
@@ -36,32 +36,88 @@ final class Offers
      */
     public static function of(\Closure $field, array $records, array $numbers): array
     {
-        $out = [];
+        $out  = [];
+        $main = $field('offer_main');
 
         foreach ($records as $id => $values) {
-            $first    = static fn (string $role): string => trim((string) ($values[$field($role)][0] ?? ''));
-            $number   = static fn (string $role): ?float => $numbers[$id][$field($role)] ?? null;
-            $material = (int) $first('offer_material');
-
-            $out[] = new Offer(
-                (int) $id,
-                $first('label'),
-                $material > 0 ? $material : null,
-                (float) ($number('offer_count') ?? 0),
-                $number('offer_price'),
-                $number('offer_postage'),
-                (string) ($values[$field('offer_text')][0] ?? ''),
-                $first('offer_category'),
-                $first('offer_ebay_offer'),
-                $first('offer_listing'),
-                ((int) $first('offer_channel')) ?: null,
-                array_values(array_filter(array_map('intval', $values[$field('offer_methods')] ?? []))),
-            );
+            $out[(int) $id] = self::one($field, (int) $id, $values, $numbers[$id] ?? []);
         }
 
+        // Stefan 28.12. (Mehrfachangebot): a platform row takes everything but its channel, its own price and its state at the
+        // platform from its head. A row whose head is gone, or is a row itself, stands as an offer of its own.
+        foreach ($records as $id => $values) {
+            $head   = $main > 0 ? (int) ($values[$main][0] ?? 0) : 0;
+            $of     = $out[$head] ?? null;
+            $nested = $head > 0 && (int) ($records[$head][$main][0] ?? 0) > 0;
+
+            if ($head === (int) $id || $of === null || $nested) {
+                continue;
+            }
+
+            $row            = $out[(int) $id];
+            $out[(int) $id] = new Offer($row->id, $of->title, $of->material, $of->count, $row->price ?? $of->price, $of->postage, $of->text,
+                $row->category !== '' ? $row->category : $of->category, $row->ebayOffer, $row->listing, $row->company, $of->methods, $head, $row->price !== null, $row->shown, $row->cap);
+        }
+
+        $out = array_values($out);
         usort($out, static fn (Offer $a, Offer $b): int => $b->id <=> $a->id);
 
         return $out;
+    }
+
+    /**
+     * The members of each head: the head first, then its platform rows by age.
+     *
+     * @param list<Offer> $offers
+     * @return array<int, list<Offer>> head → its members
+     */
+    public static function groups(array $offers): array
+    {
+        usort($offers, static fn (Offer $a, Offer $b): int => $a->id <=> $b->id);
+        $out = [];
+
+        foreach ($offers as $offer) {
+            if ($offer->main === null) {
+                $out[$offer->id] = [$offer];
+            }
+        }
+
+        foreach ($offers as $offer) {
+            if ($offer->main !== null && isset($out[$offer->main])) {
+                $out[$offer->main][] = $offer;
+            }
+        }
+
+        krsort($out);
+
+        return $out;
+    }
+
+    /** @param array<int, list<string>> $values @param array<int, float> $numbers */
+    private static function one(\Closure $field, int $id, array $values, array $numbers): Offer
+    {
+        $first    = static fn (string $role): string => trim((string) ($values[$field($role)][0] ?? ''));
+        $number   = static fn (string $role): ?float => $field($role) > 0 ? ($numbers[$field($role)] ?? null) : null;
+        $material = (int) $first('offer_material');
+
+        return new Offer(
+            $id,
+            $first('label'),
+            $material > 0 ? $material : null,
+            (float) ($number('offer_count') ?? 0),
+            $number('offer_price'),
+            $number('offer_postage'),
+            (string) ($values[$field('offer_text')][0] ?? ''),
+            $first('offer_category'),
+            $first('offer_ebay_offer'),
+            $first('offer_listing'),
+            ((int) $first('offer_channel')) ?: null,
+            array_values(array_filter(array_map('intval', $values[$field('offer_methods')] ?? []))),
+            null,
+            true,
+            $number('offer_shown'),
+            $number('offer_cap'),
+        );
     }
 
     /**

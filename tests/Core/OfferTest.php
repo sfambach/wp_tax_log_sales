@@ -11,7 +11,8 @@ use TaxmodSales\Core\OfferText;
 final class OfferTest extends TestCase
 {
     private const F = ['label' => 1, 'offer_material' => 2, 'offer_count' => 3, 'offer_price' => 4, 'offer_postage' => 5, 'offer_text' => 6,
-        'offer_category' => 7, 'offer_ebay_offer' => 8, 'offer_listing' => 9, 'block_text' => 10, 'block_position' => 11, 'block_usage' => 12];
+        'offer_category' => 7, 'offer_ebay_offer' => 8, 'offer_listing' => 9, 'block_text' => 10, 'block_position' => 11, 'block_usage' => 12,
+        'offer_channel' => 13, 'offer_main' => 14, 'offer_cap' => 15, 'offer_shown' => 16];
 
     private static function field(): \Closure
     {
@@ -33,6 +34,44 @@ final class OfferTest extends TestCase
         self::assertSame(['text'], $offers[2]->missing());
         self::assertSame('https://www.ebay.de/itm/206300000001', $offers[0]->listingAddress());
         self::assertSame([Offer::DRAFT => 1, Offer::PREPARED => 1, Offer::LISTED => 1], Offers::counts($offers));
+    }
+
+    public function testPlatformRowTakesAllButChannelPriceAndStateFromItsOffer(): void
+    {
+        // Stefan 28.12. (Mehrfachangebot): offer 20 on eBay, row 21 on Tindie with its own price, row 22 on AmiBay, at most 1.
+        $offers = Offers::of(self::field(), [
+            20 => [1 => ['ISA RAM'], 2 => ['500'], 6 => ['Text'], 13 => ['1'], 9 => ['2063']],
+            21 => [1 => ['old title'], 13 => ['2'], 14 => ['20'], 8 => ['manual']],
+            22 => [1 => ['ISA RAM'], 13 => ['3'], 14 => ['20'], 8 => ['manual'], 9 => ['https://www.amibay.com/x']],
+            23 => [1 => ['nested'], 14 => ['21']],
+        ], [20 => [3 => 4.0, 4 => 24.9, 5 => 2.35], 21 => [4 => 27.9], 22 => [15 => 1.0, 16 => 1.0]]);
+        $by = [];
+
+        foreach ($offers as $offer) {
+            $by[$offer->id] = $offer;
+        }
+
+        self::assertNull($by[20]->main);
+        self::assertSame(20, $by[21]->main);
+        self::assertSame('ISA RAM', $by[21]->title);
+        self::assertSame(500, $by[21]->material);
+        self::assertSame(4.0, $by[21]->count);
+        self::assertSame('Text', $by[21]->text);
+        self::assertSame(27.9, $by[21]->price);
+        self::assertTrue($by[21]->ownPrice);
+        self::assertSame(24.9, $by[22]->price);
+        self::assertFalse($by[22]->ownPrice);
+        self::assertSame(1.0, $by[22]->cap);
+        self::assertSame(Offer::PREPARED, $by[21]->state());
+        self::assertSame(Offer::LISTED, $by[22]->state());
+        self::assertSame(3, $by[22]->company);
+        // A row of a row stands as an offer of its own.
+        self::assertNull($by[23]->main);
+        self::assertSame(20, $by[22]->head());
+
+        $groups = Offers::groups($offers);
+        self::assertSame([23, 20], array_keys($groups));
+        self::assertSame([20, 21, 22], array_map(static fn (Offer $o): int => $o->id, $groups[20]));
     }
 
     public function testBlocksInTheirOrderEmptyOnesLeftOut(): void

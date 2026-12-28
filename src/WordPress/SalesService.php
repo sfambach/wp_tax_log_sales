@@ -1199,10 +1199,14 @@ final class SalesService
 
         $relation  = $this->roles()->field('item_lot');
         // Shop S2 / D-1720: the offer it came through, so the stock takes the piece from that offer's contingent in the same act.
+        // Stefan 28.12. (Mehrfachangebot): the platform row it came through; its offer (the head) holds the contingent.
         try {
-            $offer = (new OfferService())->offerOfSale($sale);
+            $offers = new OfferService();
+            $row    = $offers->platformOfSale($sale);
+            $offer  = $row === 0 ? 0 : $offers->offer($row)->head();
         } catch (SalesError $error) {
             error_log('Taxmod Sales: offer of sale ' . $sale->number . ' not found: ' . $error->getMessage());
+            $row   = 0;
             $offer = 0;
         }
 
@@ -1244,6 +1248,15 @@ final class SalesService
             return $issue;
         });
         $this->sales = null;
+
+        // Stefan 28.12.: sold through a platform without an interface — its piece is gone there; posting again becomes a task.
+        if ($row > 0) {
+            try {
+                $offers->soldOn($row);
+            } catch (SalesError $error) {
+                error_log('Taxmod Sales: platform after sale ' . $sale->number . ': ' . $error->getMessage());
+            }
+        }
 
         return $answer['result'];
     }
