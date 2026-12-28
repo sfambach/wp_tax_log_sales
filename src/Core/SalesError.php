@@ -146,4 +146,15 @@ final class SalesError extends \RuntimeException
     {
         return new self('unknown_channel', $company, sprintf('No channel answers for «%s» (Shop S2): its plugin is not active, or name it among the channels without an interface.', $company));
     }
+
+    /** Stefan 28.12. (Mehrfachangebot): the offer still has platform rows; they go first. */
+    public static function hasPlatforms(): self
+    {
+        return new self('has_platforms', '', 'The offer still has further platforms; delete them first.');
+    }
+
+    public static function platformTwice(): self
+    {
+        return new self('platform_twice', '', 'The offer already runs on this platform.');
+    }
 }

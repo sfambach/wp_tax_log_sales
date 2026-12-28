@@ -199,7 +199,9 @@ final class OfferService
         $s       = $this->roles();
         $records = $this->ask(fn (): array => ModelDoor::shared()->records($s->node('offer')));
 
-        return $this->offers = Offers::of($this->field(...), $records, $this->numbers($records, [$s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage')]));
+        $numbers = array_values(array_filter([$s->field('offer_count'), $s->field('offer_price'), $s->field('offer_postage'), $this->field('offer_cap'), $this->field('offer_shown')]));
+
+        return $this->offers = Offers::of($this->field(...), $records, $this->numbers($records, $numbers));
     }
 
     public function offer(int $id): Offer
@@ -368,6 +370,7 @@ final class OfferService
             }
         });
         $this->offers = null;
+        $this->shares = null;
 
         return $id;
     }
@@ -387,6 +390,7 @@ final class OfferService
     public function fillPrice(int $id): float
     {
         $this->guard();
+        $id    = $this->offer($id)->head();
         $offer = $this->offer($id);
 
         if ($offer->material === null) {
@@ -401,6 +405,7 @@ final class OfferService
 
         ModelDoor::inAct(fn () => $this->putNumber($id, $this->roles()->field('offer_price'), $price, 'currency_default'));
         $this->offers = null;
+        $this->shares = null;
 
         return $price;
     }
@@ -408,6 +413,7 @@ final class OfferService
     /** Fills the text again from the standard texts and the offer's facts (price and postage as they stand now). */
     public function refill(int $id): void
     {
+        $id    = $this->offer($id)->head();
         $offer = $this->offer($id);
 
         if ($offer->material === null) {
@@ -417,6 +423,7 @@ final class OfferService
         $text = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage, $offer->methods);
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_text') => $text]]]);
         $this->offers = null;
+        $this->shares = null;
     }
 
     /**
@@ -475,6 +482,7 @@ final class OfferService
     /** @param array<int|string, mixed> $submitted `$_POST['offer']` */
     public function save(int $id, array $submitted): void
     {
+        $id     = $this->offer($id)->head();
         $before = $this->offer($id);
         $s      = $this->roles();
         $typed  = $this->ask(fn (): array => ModelDoor::shared()->typed($s->node('offer'), $submitted));
@@ -493,6 +501,7 @@ final class OfferService
             }
 
             $this->offers = null;
+            $this->shares = null;
             // Stefan 28.12. (card «Automatisch, nur Anzeige»): the postage follows the methods in the same act, before the text.
             $this->followMethods($id);
 
@@ -506,6 +515,7 @@ final class OfferService
             if ($text !== '' && $text !== $after->text) {
                 $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $field => $text]]]);
                 $this->offers = null;
+                $this->shares = null;
             }
         });
     }
@@ -521,6 +531,7 @@ final class OfferService
         if ($postage !== null && $postage !== $this->offer($id)->postage) {
             $this->putNumber($id, $this->roles()->field('offer_postage'), $postage, 'currency_default');
             $this->offers = null;
+            $this->shares = null;
         }
     }
 
@@ -551,8 +562,13 @@ final class OfferService
             throw SalesError::offerState($offer->state());
         }
 
+        if ($offer->main === null && count($this->members($id)) > 1) {
+            throw SalesError::hasPlatforms();
+        }
+
         $this->write([['op' => 'remove_record', 'record' => (string) $id]]);
         $this->offers = null;
+        $this->shares = null;
     }
 
     /** @return list<string> the parts the offer's channel would refuse (eBay: addresses, D-1690) */
@@ -568,7 +584,42 @@ final class OfferService
     /** The text as the offer's channel takes it (a forum: BBCode to copy). */
     public function channelText(Offer $offer): string
     {
-        return $this->channelOf($offer)->text($offer->text);
+        return $this->channelOf($offer)->text($this->platformText($offer));
+    }
+
+    /**
+     * Stefan 28.12. (Mehrfachangebot): the offer's text as one platform gets it. Blocks whose «Verwendung» names the platform
+     * (e.g. «AmiBay»: «Wird auch auf anderen Plattformen angeboten») follow at the end, there only. The line with the link to his
+     * other eBay offers ({meine_angebote}) stays on eBay; another platform gets the text without it.
+     */
+    public function platformText(Offer $offer): string
+    {
+        $channel = $this->channelOf($offer);
+        $text    = $offer->text;
+        $seller  = self::sellerItems();
+
+        if ($channel->key() !== Channels::DEFAULT && $seller !== '') {
+            $text = implode("\n", array_filter(explode("\n", $text), static fn (string $line): bool => ! str_contains($line, $seller)));
+        }
+
+        $own = $this->field('block_usage') > 0 ? $this->platformBlocks($channel->label()) : [];
+
+        return $own === [] ? $text : rtrim($text) . "\n\n" . OfferText::compose($own, []);
+    }
+
+    /** @return list<string> the blocks meant for this platform alone (their «Verwendung» names it) */
+    private function platformBlocks(string $platform): array
+    {
+        $norm = static fn (string $u): string => mb_strtolower(trim($u));
+        $out  = [];
+
+        foreach ($this->blockRows() as $row) {
+            if (trim($row['text']) !== '' && in_array($norm($platform), array_map($norm, $row['usage']), true)) {
+                $out[] = $row['text'];
+            }
+        }
+
+        return $out;
     }
 
     // ── The channel (D-977, Shop S2) ──
@@ -586,8 +637,8 @@ final class OfferService
         $answer  = $this->onChannel(fn (): array => $channel->prepare(new ChannelOffer(
             $offer->id,
             $offer->title,
-            $offer->text,
-            (int) floor($offer->count),
+            $this->platformText($offer),
+            $this->showing($offer),
             (float) $offer->price,
             $offer->postage,
             $this->images((int) $offer->material),
@@ -601,6 +652,8 @@ final class OfferService
             (string) $s->field('offer_ebay_offer') => $answer['ref'],
         ] + ($category === null ? [] : [(string) $category => $answer['category']])]]);
         $this->offers = null;
+        $this->shares = null;
+        $this->retell($id);
     }
 
     /** Goes live; by hand he enters where he posted it. */
@@ -615,7 +668,15 @@ final class OfferService
         $channel = $this->channelOf($offer);
         $listing = $this->onChannel(fn (): string => $channel->publish($offer->ebayOffer, $entered));
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_listing') => $listing]]]);
+
+        if (! $channel->automatic() && $this->field('offer_shown') > 0) {
+            $this->putNumber($id, $this->field('offer_shown'), (float) $this->showing($offer), 'unit_piece');
+        }
+
         $this->offers = null;
+        $this->shares = null;
+
+        $this->retell($id);
 
         return $listing;
     }
@@ -633,6 +694,8 @@ final class OfferService
         $this->onChannel(fn () => $channel->end($offer->ebayOffer));
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_listing') => '']]]);
         $this->offers = null;
+        $this->shares = null;
+        $this->retell($id);
     }
 
     /** D-1611: a prepared offer taken back at its channel; the record is a draft again. */
@@ -648,6 +711,8 @@ final class OfferService
         $this->onChannel(fn () => $channel->withdraw($offer->ebayOffer, $offer->id));
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_ebay_offer') => '']]]);
         $this->offers = null;
+        $this->shares = null;
+        $this->retell($id);
     }
 
     /**
@@ -675,9 +740,14 @@ final class OfferService
             }
 
             if ($offer->state() === Offer::PREPARED) {
-                $out[] = ['offer' => $offer, 'channel' => $channel, 'task' => 'post'];
-            } elseif ($offer->count < 1) {
+                if ($this->showing($offer) > 0) {
+                    $out[] = ['offer' => $offer, 'channel' => $channel, 'task' => 'post'];
+                }
+            } elseif ($this->showing($offer) < 1) {
                 $out[] = ['offer' => $offer, 'channel' => $channel, 'task' => 'remove'];
+            } elseif ($offer->shown !== null && (int) floor($offer->shown) !== $this->showing($offer)) {
+                // Stefan 28.12. (Mehrfachangebot): sold elsewhere — the platform without an interface still shows more.
+                $out[] = ['offer' => $offer, 'channel' => $channel, 'task' => 'quantity'];
             }
         }
 
@@ -696,9 +766,12 @@ final class OfferService
     {
         $byMaterial = [];
 
-        foreach ($this->offers() as $offer) {
-            if ($offer->isOut() && $offer->material !== null && ($materials === null || in_array($offer->material, $materials, true))) {
-                $byMaterial[$offer->material][] = $offer;
+        // Stefan 28.12. (Mehrfachangebot): an offer and its platform rows count as one — one quantity, one contingent (the head's).
+        foreach (Offers::groups($this->offers()) as $head => $members) {
+            $out = array_values(array_filter($members, static fn (Offer $o): bool => $o->isOut()));
+
+            if ($out !== [] && $members[0]->material !== null && ($materials === null || in_array($members[0]->material, $materials, true))) {
+                $byMaterial[$members[0]->material][$head] = $out;
             }
         }
 
@@ -708,57 +781,301 @@ final class OfferService
             return $result;
         }
 
-        $ids       = array_keys($byMaterial);
-        $stock     = $this->stockOf($ids);
-        $open      = (new SalesService())->openQuantities($ids);
-        $offerIds  = array_merge(...array_map(static fn (array $os): array => array_map(static fn (Offer $o): int => $o->id, $os), array_values($byMaterial)));
-        $contingent = $this->contingents($offerIds);
+        $ids        = array_keys($byMaterial);
+        $stock      = $this->stockOf($ids);
+        $open       = (new SalesService())->openQuantities($ids);
+        $contingent = $this->contingents(array_merge(...array_map('array_keys', array_values($byMaterial))));
 
-        foreach ($byMaterial as $material => $offers) {
-            $mine  = array_sum(array_map(static fn (Offer $o): float => (float) ($contingent[$o->id] ?? 0), $offers));
+        foreach ($byMaterial as $material => $groups) {
+            $heads = array_keys($groups);
+            $mine  = array_sum(array_map(static fn (int $h): float => (float) ($contingent[$h] ?? 0), $heads));
             $want  = Allocation::of(
                 $stock[$material]['stock'],
                 $open[$material] ?? 0.0,
                 max(0.0, $stock[$material]['reserved'] - $stock[$material]['for_sale'] - $mine),
-                array_combine(array_map(static fn (Offer $o): int => $o->id, $offers), array_map(static fn (Offer $o): ?float => $contingent[$o->id] ?? null, $offers)),
+                array_combine($heads, array_map(static fn (int $h): ?float => $contingent[$h] ?? null, $heads)),
             );
 
-            foreach ($offers as $offer) {
-                $quantity = $want[$offer->id];
+            foreach ($groups as $head => $members) {
+                $quantity = $want[$head];
 
-                if ($quantity === (int) floor($offer->count)) {
+                if ($quantity === (int) floor($this->offer($head)->count)) {
                     continue;
                 }
 
                 try {
-                    $channel = $this->channelOf($offer);
+                    $this->putNumber($head, $this->roles()->field('offer_count'), (float) $quantity, 'unit_piece');
+                    $this->offers = null;
+                    $this->shares = null;
+                    $result['changed']++;
 
-                    if ($quantity > 0 || ! $channel->automatic() || $offer->state() !== Offer::LISTED) {
-                        $this->putNumber($offer->id, $this->roles()->field('offer_count'), (float) $quantity, 'unit_piece');
-
-                        // A channel that cannot set the quantity alone is brought up to date as a whole («Aktualisieren»).
-                        if ($quantity > 0 && ! $this->onChannel(fn (): bool => $channel->quantity($offer->ebayOffer, $offer->id, $quantity))) {
-                            $this->offers = null;
-                            $this->prepare($offer->id);
-                        }
-
-                        $result['changed']++;
-                        continue;
+                    foreach ($members as $member) {
+                        $this->toPlatform($this->offer($member->id), $result);
                     }
-
-                    $this->onChannel(fn () => $channel->end($offer->ebayOffer));
-                    $this->write([['op' => 'set_values', 'record' => (string) $offer->id, 'values' => [(string) $this->roles()->field('offer_listing') => '']]]);
-                    $this->putNumber($offer->id, $this->roles()->field('offer_count'), 0.0, 'unit_piece');
-                    $result['ended']++;
                 } catch (SalesError $error) {
-                    $result['failed'][] = $offer->title . ': ' . $error->getMessage();
+                    $result['failed'][] = $this->offer($head)->title . ': ' . $error->getMessage();
                 }
             }
         }
 
         $this->offers = null;
+        $this->shares = null;
 
         return $result;
+    }
+
+    /**
+     * One platform row told its new quantity: a channel with an interface sets it (or ends at zero); by hand nothing is sent —
+     * {@see self::tasks()} names what to change there.
+     *
+     * @param array{changed: int, ended: int, failed: list<string>} $result
+     */
+    private function toPlatform(Offer $offer, array &$result): void
+    {
+        try {
+            $channel = $this->channelOf($offer);
+
+            if (! $channel->automatic()) {
+                return;
+            }
+
+            $quantity = $this->showing($offer);
+
+            if ($quantity > 0 || $offer->state() !== Offer::LISTED) {
+                // A channel that cannot set the quantity alone is brought up to date as a whole («Aktualisieren»).
+                if ($quantity > 0 && ! $this->onChannel(fn (): bool => $channel->quantity($offer->ebayOffer, $offer->id, $quantity))) {
+                    $this->prepare($offer->id);
+                }
+
+                return;
+            }
+
+            $this->onChannel(fn () => $channel->end($offer->ebayOffer));
+            $this->write([['op' => 'set_values', 'record' => (string) $offer->id, 'values' => [(string) $this->roles()->field('offer_listing') => '']]]);
+            $this->offers = null;
+            $this->shares = null;
+            $result['ended']++;
+        } catch (SalesError $error) {
+            $result['failed'][] = $offer->title . ': ' . $error->getMessage();
+        }
+    }
+
+    /** @var array<int, int>|null row → pieces shown, for the offers as read */
+    private ?array $shares = null;
+
+    /** The pieces a platform row shows ({@see Allocation::shares()}): its share of what its offer has free. */
+    public function showing(Offer $offer): int
+    {
+        if ($this->shares === null || ! isset($this->shares[$offer->id])) {
+            $this->shares = [];
+
+            foreach (Offers::groups($this->offers()) as $members) {
+                $rows = [];
+
+                foreach ($members as $m) {
+                    try {
+                        $automatic = $this->channelOf($m)->automatic();
+                    } catch (SalesError) {
+                        $automatic = true;
+                    }
+
+                    $rows[] = ['id' => $m->id, 'automatic' => $automatic, 'out' => $m->isOut(), 'cap' => $m->cap];
+                }
+
+                $this->shares += Allocation::shares($members[0]->count, $rows);
+            }
+        }
+
+        return $this->shares[$offer->id] ?? 0;
+    }
+
+    /**
+     * A platform without an interface took or gave back its pieces (prepared, listed, ended, sold): the platforms with an
+     * interface of the same offer are told what is left for them now. Failures are logged, the act itself stands.
+     */
+    private function retell(int $id): void
+    {
+        $this->offers = null;
+        $this->shares = null;
+
+        try {
+            if ($this->channelOf($this->offer($id))->automatic()) {
+                return;
+            }
+        } catch (SalesError) {
+            return;
+        }
+
+        $result = ['changed' => 0, 'ended' => 0, 'failed' => []];
+
+        foreach ($this->members($id) as $member) {
+            if ($member->id !== $id && $member->isOut()) {
+                $this->toPlatform($member, $result);
+            }
+        }
+
+        if ($result['failed'] !== []) {
+            error_log('Taxmod Sales: platforms of offer ' . $id . ': ' . implode(' | ', $result['failed']));
+        }
+    }
+
+    /** The offer and its platform rows, the head first. @return list<Offer> */
+    public function members(int $id): array
+    {
+        $head = $this->offer($id)->head();
+
+        return Offers::groups($this->offers())[$head] ?? [$this->offer($id)];
+    }
+
+    /**
+     * Stefan 28.12. (Mehrfachangebot, «+ Plattform»): a further platform for the offer — a row that shares material, quantity,
+     * reservation and text, with a channel of its own. A platform without an interface shows at most one piece (his card
+     * 28.12.); he can change it. One act; «Löschen» takes the row back while it is a draft.
+     */
+    public function addPlatform(int $id, array $submitted): int
+    {
+        $this->guard();
+        $s     = $this->roles();
+        $head  = $this->offer($this->offer($id)->head());
+        $chan  = $this->field('offer_channel');
+        $main  = $this->field('offer_main');
+
+        if ($chan === 0 || $main === 0) {
+            throw SalesError::noOfferModel();
+        }
+
+        $typed   = $this->ask(fn (): array => ModelDoor::shared()->typed($s->node('offer'), $submitted));
+        $company = (int) (is_array($typed[$chan] ?? null) ? reset($typed[$chan]) : ($typed[$chan] ?? 0));
+
+        if ($company <= 0) {
+            throw SalesError::nothingChosen();
+        }
+
+        foreach ($this->members($head->id) as $member) {
+            if (($member->company ?? $this->ebayCompany()) === $company) {
+                throw SalesError::platformTwice();
+            }
+        }
+
+        $id = 0;
+        ModelDoor::inAct(function () use ($s, $head, $chan, $main, $company, &$id): void {
+            $answer = $this->write([
+                ['op' => 'create_record', 'ref' => 'row', 'node' => (string) $s->node('offer')],
+                ['op' => 'set_values', 'record' => '@row', 'values' => [
+                    (string) $s->field('label') => $head->title,
+                    (string) $main              => (string) $head->id,
+                    (string) $chan              => (string) $company,
+                ]],
+            ]);
+            $id = (int) ($answer['refs']['row'] ?? 0);
+
+            $this->offers = null;
+            $this->shares = null;
+
+            if ($id > 0 && $this->field('offer_cap') > 0 && ! $this->channelOf($this->offer($id))->automatic()) {
+                $this->putNumber($id, $this->field('offer_cap'), 1.0, 'unit_piece');
+            }
+        });
+        $this->offers = null;
+        $this->shares = null;
+
+        return $id;
+    }
+
+    /**
+     * A platform row's own price and highest quantity (his card 28.12.), through the modeller's controls: an empty price means
+     * the head's, an empty highest quantity all that is free.
+     *
+     * @param array<int|string, mixed> $submitted
+     */
+    public function savePlatform(int $id, array $submitted): void
+    {
+        $s     = $this->roles();
+        $typed = $this->ask(fn (): array => ModelDoor::shared()->typed($s->node('offer'), $submitted));
+        $keep  = array_intersect_key($typed, array_flip(array_filter([$this->offer($id)->main === null ? 0 : $s->field('offer_price'), $this->field('offer_cap')])));
+
+        if ($keep === []) {
+            return;
+        }
+
+        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : (string) $v, $keep)]]);
+        $this->offers = null;
+        $this->shares = null;
+        $after        = $this->offer($id);
+
+        // A new highest quantity reaches a platform with an interface at once; by hand the task «Menge anpassen» says it.
+        if ($after->isOut()) {
+            $result = ['changed' => 0, 'ended' => 0, 'failed' => []];
+            $this->toPlatform($after, $result);
+
+            if ($result['failed'] !== []) {
+                throw SalesError::fromChannel(implode(' | ', $result['failed']));
+            }
+        }
+
+        $this->retell($id);
+    }
+
+    /** The modeller's controls of a platform row: its own price (rows only) and its highest quantity. @return array<int, string> field → control */
+    public function platformControls(Offer $offer, string $formId): array
+    {
+        $s      = $this->roles();
+        $fields = array_values(array_filter([$offer->main === null ? 0 : $s->field('offer_price'), $this->field('offer_cap')]));
+
+        return $fields === [] ? [] : $this->ask(fn (): array => ModelDoor::shared()->controls($s->node('offer'), $fields, 'platform_fields', $formId, $offer->id));
+    }
+
+    /** The control of «Plattform» for a new row (empty). */
+    public function newPlatformControl(string $formId): string
+    {
+        $chan = $this->field('offer_channel');
+
+        return $chan === 0 ? '' : (string) ($this->ask(fn (): array => ModelDoor::shared()->controls($this->roles()->node('offer'), [$chan], 'platform_new', $formId))[$chan] ?? '');
+    }
+
+    /** Whether the model has the platform rows (fields «Hauptangebot» and «Höchstmenge»). */
+    public function canPlatforms(): bool
+    {
+        return $this->field('offer_main') > 0 && $this->field('offer_channel') > 0;
+    }
+
+    /** By hand (task «Menge anpassen»): he set the quantity at the platform to what it should show. */
+    public function quantitySet(int $id): void
+    {
+        $offer = $this->offer($id);
+
+        if ($this->field('offer_shown') > 0) {
+            $this->putNumber($id, $this->field('offer_shown'), (float) $this->showing($offer), 'unit_piece');
+        }
+
+        $this->offers = null;
+        $this->shares = null;
+    }
+
+    /**
+     * After a sale through a platform without an interface: what he listed there is gone with it (a classified ad, one piece). The
+     * row goes back to «Vorbereitet» — the task «einstellen» comes again while something is free.
+     */
+    public function soldOn(int $row): void
+    {
+        if ($row <= 0) {
+            return;
+        }
+
+        $offer = $this->offer($row);
+
+        if ($offer->state() !== Offer::LISTED || $this->channelOf($offer)->automatic()) {
+            return;
+        }
+
+        // One piece listed there (the default): the ad is gone with it. More: the platform counted down itself.
+        if ($offer->shown === null || $offer->shown <= 1.0) {
+            $this->write([['op' => 'set_values', 'record' => (string) $row, 'values' => [(string) $this->roles()->field('offer_listing') => '']]]);
+        } elseif ($this->field('offer_shown') > 0) {
+            $this->putNumber($row, $this->field('offer_shown'), $offer->shown - 1.0, 'unit_piece');
+        }
+
+        $this->retell($row);
     }
 
     /**
@@ -766,6 +1083,14 @@ final class OfferService
      * record), prepared or listed. 0 when there is none — then the stock books the sale without an offer's contingent.
      */
     public function offerOfSale(\TaxmodSales\Core\Sale $sale): int
+    {
+        $row = $this->platformOfSale($sale);
+
+        return $row === 0 ? 0 : $this->offer($row)->head();
+    }
+
+    /** The platform row a sale came through (same material, its channel the sale's platform, prepared or listed); 0 when none. */
+    public function platformOfSale(\TaxmodSales\Core\Sale $sale): int
     {
         if (! $this->canOffer()) {
             return 0;

@@ -22,6 +22,26 @@ final class ChannelTest extends TestCase
         self::assertSame([1 => 0, 2 => 0], Allocation::of(1.0, 1.0, 0.0, [1 => null, 2 => null]));
     }
 
+    public function testPlatformSharesNeverAddUpToMoreThanIsFree(): void
+    {
+        // Stefan 28.12.: 4 boards, eBay (interface), Tindie and AmiBay by hand at most 1 each: eBay shows the 2 left.
+        $rows = [
+            ['id' => 1, 'automatic' => true, 'out' => true, 'cap' => null],
+            ['id' => 2, 'automatic' => false, 'out' => true, 'cap' => 1.0],
+            ['id' => 3, 'automatic' => false, 'out' => true, 'cap' => 1.0],
+        ];
+        self::assertSame([2 => 1, 3 => 1, 1 => 2], Allocation::shares(4.0, $rows));
+        // eBay sold 2: it shows 0 and ends; the platforms by hand keep their piece, nothing is sold twice.
+        self::assertSame([2 => 1, 3 => 1, 1 => 0], Allocation::shares(2.0, $rows));
+        // One left: the older platform by hand keeps it, the other shows 0 (task «entfernen»).
+        self::assertSame([2 => 1, 3 => 0, 1 => 0], Allocation::shares(1.0, $rows));
+        // A platform by hand not yet prepared keeps nothing; it would show what the others leave.
+        $rows[2]['out'] = false;
+        self::assertSame([2 => 1, 1 => 3, 3 => 1], Allocation::shares(4.0, $rows));
+        // A highest quantity holds for a platform with an interface too.
+        self::assertSame([1 => 2], Allocation::shares(4.0, [['id' => 1, 'automatic' => true, 'out' => true, 'cap' => 2.0]]));
+    }
+
     public function testContingentIsTheReservationAtMostWhatIsFree(): void
     {
         // 5 in stock, offer 1 has 3 reserved, 1 reserved for an order: offer 2 shares the 1 left.

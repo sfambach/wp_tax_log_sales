@@ -66,6 +66,14 @@ Sales for the [Taxonomy Modeller](https://github.com/sfambach/wp-taxonomy-modele
     reserved for nobody (Mehrfachangebot). Free = stock (`taxmod_stock_reserved_of`, else the lots) less sales not yet booked.
     An offer with nothing left ends at a channel with an interface and gets the task «entfernen» by hand. Runs with the button
     «Mengen abgleichen» and at most every 15 minutes while the offers' page is drawn.
+  - **Platforms of one offer (Stefan 28.12.2026)**: an offer holds material, quantity, price, postage, text and pictures once;
+    each further platform is a row (a record of «Angebote» whose field «Hauptangebot», role `offer_main`, names the offer) with
+    its own channel, state and number, and optionally its own price and highest quantity (`offer_cap`). One quantity and one
+    reservation (the offer's) for all; the pieces shown never add up to more than are free (`Allocation::shares`): platforms
+    without an interface keep their pieces first (default at most 1), platforms with an interface show the rest and follow each
+    sale. Sold by hand there: the row goes back to «Vorbereitet» (task «einstellen» while something is free). Sold elsewhere
+    while the platform shows more than its share: task «Menge anpassen» (`offer_shown` = what he set there). Blocks whose
+    «Verwendung» names a platform go into that platform's text only; the line with {meine_angebote} stays on eBay.
   - **Versandstaffel**: the offers' postage is the first article; each further article and the cap are kept with the defaults
     (2,90 € / +0,30 € / max. 5,90 €). Other modules read it through `taxmod_sales_postage_scale` (the eBay module sets it as its
     combined shipping).

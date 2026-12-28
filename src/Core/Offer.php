@@ -30,7 +30,24 @@ final class Offer
         public readonly ?int $company = null,
         /** Stefan 07.12.: the shipping methods offered (records of «Versandarten»), preselected by the shipping rules. */
         public readonly array $methods = [],
+        /**
+         * Stefan 28.12. (Mehrfachangebot): the offer this one is a platform row of — material, quantity, text, postage and
+         * methods come from there, the price too unless the row has its own. Null for an offer of its own (the head).
+         */
+        public readonly ?int $main = null,
+        /** Whether the price is the row's own (a platform row with a price differing from the head's). */
+        public readonly bool $ownPrice = true,
+        /** Manual platforms: the quantity he last set there by hand; null when not known (then no task «Menge anpassen»). */
+        public readonly ?float $shown = null,
+        /** Stefan 28.12. (card): at most this many pieces shown on the platform; null = all that is free. */
+        public readonly ?float $cap = null,
     ) {
+    }
+
+    /** The offer whose quantity, reservation and text this one shares: its head, or itself. */
+    public function head(): int
+    {
+        return $this->main ?? $this->id;
     }
 
     public function state(): string
