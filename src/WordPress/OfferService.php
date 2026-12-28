@@ -39,6 +39,8 @@ final class OfferService
 
     /** The defaults of a new offer: postage of a board with tracking (D-984) and his packing estimate (2026-12-04). */
     public const DEFAULTS = 'taxmod_sales_offer_defaults';
+    /** The company record of eBay, the offers' channel when none is chosen (Stefan 28.12.). */
+    private const EBAY_COMPANY = 'taxmod_sales_ebay_company';
     /** D-1425: the frozen calculation of a built board at the stock; Fertigung: what the consumables cover (Stefan 06.12.). */
     private const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
     private const SELLER_ITEMS = 'taxmod_ebay_seller_items';
@@ -115,6 +117,29 @@ final class OfferService
         $words    = $this->ask(fn (): array => ModelDoor::shared()->fieldWords([$offer->id], [$relation]));
 
         return trim((string) ($words[$relation][$offer->id] ?? ''));
+    }
+
+    /**
+     * Stefan 28.12. («eBay als Kanal vorbelegt»): the company record that stands for eBay — kept once found, found as the channel
+     * of an offer the channels read as eBay. 0 while no offer names it yet (then the field stays empty, which means eBay too).
+     */
+    private function ebayCompany(): int
+    {
+        $kept = (int) get_option(self::EBAY_COMPANY, 0);
+
+        if ($kept > 0) {
+            return $kept;
+        }
+
+        foreach ($this->offers() as $offer) {
+            if ($offer->company !== null && Channels::forCompany($this->companyName($offer))?->key() === Channels::DEFAULT) {
+                update_option(self::EBAY_COMPANY, (int) $offer->company, false);
+
+                return (int) $offer->company;
+            }
+        }
+
+        return 0;
     }
 
     /** '' when the offer's channel can take it now, else why not. */
@@ -328,7 +353,8 @@ final class OfferService
                     (string) $s->field('label')          => $title,
                     (string) $s->field('offer_material') => (string) $material,
                     (string) $s->field('offer_text')     => $text,
-                ] + ($methods === [] ? [] : [(string) $this->field('offer_methods') => array_map('strval', $methods)])],
+                ] + ($methods === [] ? [] : [(string) $this->field('offer_methods') => array_map('strval', $methods)])
+                  + ($this->field('offer_channel') > 0 && $this->ebayCompany() > 0 ? [(string) $this->field('offer_channel') => (string) $this->ebayCompany()] : [])],
             ]);
             $id = (int) ($answer['refs']['offer'] ?? 0);
 
@@ -403,7 +429,11 @@ final class OfferService
     {
         $s        = $this->roles();
         $door     = ModelDoor::shared();
-        $controls = $door->controls($s->node('offer'), $this->editable(), 'offer_fields', $formId, $id);
+        // Stefan 28.12.: an offer without a channel is an eBay offer (D-1487: none = eBay) — the form shows eBay in the field,
+        // and saving the form keeps it; nothing is written before.
+        $channel  = (int) $s->find('fields', 'offer_channel');
+        $preset   = $channel > 0 && $this->offer($id)->company === null && ($ebay = $this->ebayCompany()) > 0 ? [$channel => (string) $ebay] : [];
+        $controls = $door->controls($s->node('offer'), $this->editable(), 'offer_fields', $formId, $id, $preset);
         $names    = $this->ask(fn (): array => $door->fields($s->node('offer')));
         $rows     = [];
 
