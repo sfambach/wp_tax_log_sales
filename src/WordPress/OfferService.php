@@ -492,15 +492,22 @@ final class OfferService
         $sent   = isset($keep[$field]) && ! is_array($keep[$field]) ? (string) $keep[$field] : null;
         $follow = $before->material !== null && OfferText::follows($before->text, $this->compose($before->material, $before->title, $before->count, $before->price, $before->postage, $before->methods), $sent);
 
-        if ($keep !== []) {
-            $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : (string) $v, $keep)]]);
-        }
+        // Prüftor 28.12.: the new values and the text that follows them are one act — one «Rückgängig» takes both back. The text
+        // is composed from the offer as it reads after the first write, inside the same act (a number arrives as unit parts, which
+        // only the modeller turns into the stored amount).
+        ModelDoor::inAct(function () use ($id, $keep, $follow, $field): void {
+            if ($keep !== []) {
+                $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => array_map(static fn (mixed $v): mixed => is_array($v) ? $v : (string) $v, $keep)]]);
+            }
 
-        $this->offers = null;
-        $this->shares = null;
-        $this->followMethods($id);
+            $this->offers = null;
+            $this->shares = null;
+            $this->followMethods($id);
 
-        if ($follow) {
+            if (! $follow) {
+                return;
+            }
+
             $after = $this->offer($id);
             $text  = $after->material === null ? '' : $this->compose($after->material, $after->title, $after->count, $after->price, $after->postage, $after->methods);
 
@@ -509,7 +516,7 @@ final class OfferService
                 $this->offers = null;
                 $this->shares = null;
             }
-        }
+        });
     }
 
     /**
