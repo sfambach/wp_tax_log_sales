@@ -616,6 +616,12 @@ final class StagePage
         $channel = apply_filters(self::ROW_NOTICES, '', $this->stage);
         $html    = is_string($channel) ? $channel : '';
 
+        // Stefan 28.12.2026 (Warenausgang-Vorschlag): postage for a parcel that is no sale — the Versand page without a sale.
+        if ($this->stage === Stage::PACK && class_exists(\TaxmodShipping\WordPress\Plugin::class)) {
+            $html .= '<p class="taxmod-acts">' . ListPage::button(__('Postage without a sale', 'taxmod-sales'),
+                add_query_arg(['page' => 'taxmod-lager-modul', 'module' => \TaxmodShipping\WordPress\Plugin::SLUG], admin_url('admin.php')), icon: 'cart') . '</p>';
+        }
+
         if ($this->stage === Stage::PROVIDE && $this->service->canProvide()) {
             $places = $this->outbound();
 

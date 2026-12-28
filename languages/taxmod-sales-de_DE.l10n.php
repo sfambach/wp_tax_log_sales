@@ -363,5 +363,6 @@ return [
         'Quantity at the platform noted.' => 'Menge auf der Plattform vermerkt.',
         'The offer still has further platforms. Delete them first (in the table «Platforms»).' => 'Das Angebot hat noch weitere Plattformen. Erst diese löschen (Tabelle «Plattformen»).',
         'The offer already runs on this platform.' => 'Das Angebot läuft schon auf dieser Plattform.',
+        'Postage without a sale' => 'Porto ohne Verkauf',
     ],
 ];
