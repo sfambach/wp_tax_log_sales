@@ -40,6 +40,7 @@ final class OfferService
     public const DEFAULTS = 'taxmod_sales_offer_defaults';
     /** D-1425: the frozen calculation of a built board at the stock; Fertigung: what the consumables cover (Stefan 06.12.). */
     private const COST_BREAKDOWN = 'taxmod_stock_cost_breakdown';
+    private const SELLER_ITEMS = 'taxmod_ebay_seller_items';
     private const CONSUMABLES = 'taxmod_manufacturing_consumables';
     /** D-1728: the stock's purchase price per piece in euro of lots (lot value, else its purchase's price). */
     private const LOT_PRICES = 'taxmod_stock_lot_prices';
@@ -925,6 +926,14 @@ final class OfferService
 
     /** The text from the standard texts, filled with what the model knows of the material. */
     /** @param list<int> $methods */
+    /** Stefan 28.12.: where his other offers are, from the eBay module (`taxmod_ebay_seller_items`); '' without it. */
+    private static function sellerItems(): string
+    {
+        $address = has_filter(self::SELLER_ITEMS) ? apply_filters(self::SELLER_ITEMS, '') : '';
+
+        return is_string($address) && str_starts_with($address, 'https://') ? $address : '';
+    }
+
     private function compose(int $material, string $title, float $count, ?float $price, ?float $postage, array $methods = []): string
     {
         [$description, $project, $repository] = $this->origin($material);
@@ -932,7 +941,7 @@ final class OfferService
         $kind = $this->kindOf($material);
 
         return OfferText::compose($this->blocks($this->usesOf($material, $kind)), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
-            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods)), $kind, $this->notSupplied($material)));
+            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods)), $kind, $this->notSupplied($material), self::sellerItems()));
     }
 
     /**
