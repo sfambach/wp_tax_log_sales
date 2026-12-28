@@ -119,6 +119,26 @@ $html = (new StagePage(Stage::PACK, $service))->render();
 check('«Packen» offers the shipping method in the packing dialog', str_contains($html, 'value="method:' . $s1 . '"') && str_contains($html, 'name="shipping_method"'));
 check('… the eBay sale shows its method with «from eBay»', str_contains($html, '__sm DHL Paket 2 kg') && (str_contains($html, 'from eBay') || str_contains($html, 'aus eBay')));
 
+echo "\n== Kanal-Module hängen eigene Knöpfe und Werkzeuge an (Stefan 28.12.) ==\n";
+$asked   = [];
+$buttons = static function (mixed $html, mixed $context) use (&$asked): string {
+    $asked[] = $context;
+
+    return is_array($context) && $context['platform'] === 'ebay' ? '<span class="__sm-channel">' . esc_html($context['number'] . '@' . $context['stage']) . '</span>' : (string) $html;
+};
+add_filter(StagePage::ROW_ACTIONS, $buttons, 10, 2);
+$channel = (new StagePage(Stage::PACK, new SalesService()))->render();
+remove_filter(StagePage::ROW_ACTIONS, $buttons, 10);
+check('the eBay row carries the channel\'s own button, told number and step', str_contains($channel, '<span class="__sm-channel">O-4711@' . Stage::PACK . '</span>'), wp_json_encode($asked));
+check('… other rows carry none', substr_count($channel, '__sm-channel') === 1);
+$tools   = static fn (mixed $html, mixed $context): string => is_array($context) ? '<div class="__sm-tools">' . esc_html($context['number']) . '</div>' : (string) $html;
+add_filter(StagePage::ROW_DETAILS, $tools, 10, 2);
+$details = (string) (new \TaxmodSales\WordPress\Admin\SalesPage(new SalesService()))->listDetails(null, \TaxmodSales\WordPress\Admin\SalesPage::DETAILS, ['sale' => (string) $s2, 'tab' => 'all', 'stage' => Stage::PACK]);
+$plain   = (string) (new \TaxmodSales\WordPress\Admin\SalesPage(new SalesService()))->listDetails(null, \TaxmodSales\WordPress\Admin\SalesPage::DETAILS, ['sale' => (string) $s2, 'tab' => 'all']);
+remove_filter(StagePage::ROW_DETAILS, $tools, 10);
+check('the details in a step carry the channel\'s tools', str_contains($details, '<div class="__sm-tools">O-4711</div>'), $details);
+check('… the details on «Verkäufe» do not', ! str_contains($plain, '__sm-tools'));
+
 echo "\n== Im Browser wie ein Mensch ==\n";
 $dir = sys_get_temp_dir() . '/taxmod-shipping-method-' . getmypid();
 @mkdir($dir);

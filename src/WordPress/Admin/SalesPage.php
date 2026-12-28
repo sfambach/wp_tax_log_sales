@@ -563,7 +563,10 @@ final class SalesPage
                 } . '</li>';
         }
 
-        return $html . '</ul>';
+        // Stefan 28.12.2026: in a step of the shipping a channel module adds its own tools for the sale (StagePage::ROW_DETAILS).
+        $channel = $stage === '' ? '' : apply_filters(StagePage::ROW_DETAILS, '', StagePage::context($sale));
+
+        return $html . '</ul>' . (is_string($channel) ? $channel : '');
     }
 
     private function assignAction(SoldItem $item, string $tab, string $stage = ''): string

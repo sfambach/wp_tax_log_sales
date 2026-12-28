@@ -46,6 +46,25 @@ final class StagePage
     public const OVERDUE = 'overdue';
 
     public const NONCE = 'taxmod_sales_stage';
+
+    /**
+     * Stefan 28.12.2026 (eBay-Versand goes into the steps): `apply_filters('taxmod_sales_stage_actions', '', $context)` — a channel
+     * module adds its own row buttons (insert, label, note …) for one sale. `$context`: ['sale' => id, 'number' => platform's
+     * order number, 'platform' => name, 'stage' => the step it stands in]. The answer is markup of ListPage buttons.
+     */
+    public const ROW_ACTIONS = 'taxmod_sales_stage_actions';
+
+    /** The same for the row's details: `apply_filters('taxmod_sales_stage_details', '', $context)` (address, tools, links). */
+    public const ROW_DETAILS = 'taxmod_sales_stage_details';
+
+    /** A channel module's messages above a step: `apply_filters('taxmod_sales_stage_notices', '', $step)` → notice markup. */
+    public const ROW_NOTICES = 'taxmod_sales_stage_notices';
+
+    /** @return array{sale: int, number: string, platform: string, stage: string} what a channel module learns about the row */
+    public static function context(Sale $sale): array
+    {
+        return ['sale' => $sale->id, 'number' => $sale->number, 'platform' => $sale->platform, 'stage' => Stage::step($sale->stage)];
+    }
     private const FORM = 'taxmod-sales-stage-bulk';
     private const STEP_FORM = 'taxmod-sales-stage-step';
 
@@ -529,7 +548,16 @@ final class StagePage
 
         return ($next === null ? '' : ListPage::iconButton('arrow-right-alt', $on, '', 'do', 'next:' . $id, self::STEP_FORM, $why($on), primary: true))
             . ($previous === null ? '' : ' ' . ListPage::iconButton(ListPage::ICON_UNDO, $back, '', 'do', 'back:' . $id, self::STEP_FORM, $why($back)))
-            . (Stage::step($sale->stage) === Stage::PACK ? self::shippingLink($sale->id) : '');
+            . (Stage::step($sale->stage) === Stage::PACK ? self::shippingLink($sale->id) : '')
+            . self::channelActions($sale);
+    }
+
+    /** A channel module's own buttons for the row (ROW_ACTIONS); anything but a string is ignored. */
+    private static function channelActions(Sale $sale): string
+    {
+        $html = apply_filters(self::ROW_ACTIONS, '', self::context($sale));
+
+        return is_string($html) && $html !== '' ? ' ' . $html : '';
     }
 
     /**
@@ -584,7 +612,9 @@ final class StagePage
 
     private function notices(): string
     {
-        $html = '';
+        // Stefan 28.12.2026: what a channel module reports after its own act in a step (ROW_NOTICES), e.g. eBay's «reported shipped».
+        $channel = apply_filters(self::ROW_NOTICES, '', $this->stage);
+        $html    = is_string($channel) ? $channel : '';
 
         if ($this->stage === Stage::PROVIDE && $this->service->canProvide()) {
             $places = $this->outbound();

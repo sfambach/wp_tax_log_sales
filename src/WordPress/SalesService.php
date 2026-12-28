@@ -43,8 +43,9 @@ final class SalesService
     public const CANCEL_SALE = 'taxmod_stock_cancel_sale';
 
     /**
-     * Stefan 28.12.2026: fired after «Übergeben» moved sales from «Packen» to «Unterwegs» (stock already issued), with their ids —
-     * a channel module tells its platform the parcel is on its way (eBay: tracking number and carrier).
+     * Stefan 28.12.2026: fired after «Übergeben» moved sales from «Packen» to «Unterwegs» (stock already issued), with their ids and
+     * a list of ['sale' => id, 'number' => order number, 'platform' => name] — a channel module tells its platform the parcel is on
+     * its way (eBay: tracking number and carrier).
      */
     public const HANDED_OVER = 'taxmod_sales_handed_over';
 
@@ -865,7 +866,9 @@ final class SalesService
         set_transient(self::STAGE_COUNTS, $counts, DAY_IN_SECONDS);
 
         if ($over) {
-            do_action(self::HANDED_OVER, array_map(static fn (Sale $sale): int => $sale->id, $moved));
+            // The second argument names each sale's platform and order number, so a channel module needs no read of its own.
+            do_action(self::HANDED_OVER, array_map(static fn (Sale $sale): int => $sale->id, $moved),
+                array_map(static fn (Sale $sale): array => ['sale' => $sale->id, 'number' => $sale->number, 'platform' => $sale->platform], $moved));
         }
         $open = (array) get_transient(self::OPEN_SALES);
 
