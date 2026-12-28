@@ -706,7 +706,7 @@ final class OffersPage
         $add  = 'taxmod-offer-platform-' . $offer->id;
         $body = '<label class="taxmod-block">' . esc_html__('Platform', 'taxmod-sales') . '<br>' . $this->service->newPlatformControl($add) . '</label>'
             . '<p class="description">' . esc_html__('Material, quantity, price, text and pictures come from the offer. A platform without an interface shows at most 1 piece; the pieces shown never add up to more than are free.', 'taxmod-sales') . '</p>';
-        $form = '<form method="post" id="' . esc_attr($add) . '" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '">'
+        $form = '<form method="post" id="' . esc_attr($add) . '" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodSales\WordPress\Plugin::leaves() . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'platform_add', 'offer' => $offer->id, 'editing' => 1])
             . ListPage::dialogAction($add . '-dialog', __('Add platform', 'taxmod-sales'), __('Add platform', 'taxmod-sales'), $body, 'go', '1', __('Add', 'taxmod-sales'), $add, 'plus-alt2')
             . '</form>';
@@ -741,7 +741,7 @@ final class OffersPage
         $body .= '<p class="description">' . esc_html__('Empty price: the price of the offer. Empty highest quantity: all that is free.', 'taxmod-sales') . '</p>';
         $edit  = __('Price and highest quantity', 'taxmod-sales');
 
-        return '<form method="post" id="' . esc_attr($form) . '" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '">'
+        return '<form method="post" id="' . esc_attr($form) . '" class="taxmod-acts" action="' . esc_url(admin_url('admin-post.php')) . '"' . \TaxmodSales\WordPress\Plugin::leaves() . '>'
             . wp_nonce_field(self::NONCE, '_wpnonce', true, false) . self::hidden(['action' => self::ACTION, 'do' => 'platform_save', 'offer' => $member->id, 'editing' => 1])
             . ListPage::dialogAction($form . '-dialog', $edit, $edit, $body, 'go', '1', __('Save', 'taxmod-sales'), $form, ListPage::ICON_EDIT)
             . '</form>';

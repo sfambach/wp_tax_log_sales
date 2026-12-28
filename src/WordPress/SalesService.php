@@ -1223,8 +1223,9 @@ final class SalesService
         $relation  = $this->roles()->field('item_lot');
         // Shop S2 / D-1720: the offer it came through, so the stock takes the piece from that offer's contingent in the same act.
         // Stefan 28.12. (Mehrfachangebot): the platform row it came through; its offer (the head) holds the contingent.
+        $offers = new OfferService();
+
         try {
-            $offers = new OfferService();
             $row    = $offers->platformOfSale($sale);
             $offer  = $row === 0 ? 0 : $offers->offer($row)->head();
         } catch (SalesError $error) {
@@ -1233,7 +1234,7 @@ final class SalesService
             $offer = 0;
         }
 
-        $answer = ModelDoor::inAct(function () use ($sale, $plan, $relation, $offer): int {
+        $answer = ModelDoor::inAct(function () use ($sale, $plan, $relation, $offer, $offers, $row): int {
             // The recording books its own goods out with it (D-1262: «neuer Posten … und sofort Verkauf»): those lines do not
             // leave again with the issue — they did, and the recorded lot had no rest for it, so every such sale was refused.
             $recorded = [];
@@ -1268,17 +1269,19 @@ final class SalesService
             $this->modelWrite(array_values(array_map(static fn (int $item, int $lot): array => ['op' => 'set_values', 'record' => (string) $item, 'values' => [(string) $relation => (string) $lot]],
                 array_keys($first), $first)));
 
+            // Stefan 28.12. (Mehrfachangebot), Prüftor: sold through a platform without an interface — its piece is gone there.
+            // The row goes back to «Vorbereitet» in the same act as the booking, so a failure or «Rückgängig» takes both back.
+            if ($row > 0) {
+                $offers->soldOn($row);
+            }
+
             return $issue;
         });
         $this->sales = null;
 
-        // Stefan 28.12.: sold through a platform without an interface — its piece is gone there; posting again becomes a task.
+        // The platforms with an interface hear what is left for them, after the act (a channel call cannot be taken back).
         if ($row > 0) {
-            try {
-                $offers->soldOn($row);
-            } catch (SalesError $error) {
-                error_log('Taxmod Sales: platform after sale ' . $sale->number . ': ' . $error->getMessage());
-            }
+            $offers->tellPlatforms($row);
         }
 
         return $answer['result'];

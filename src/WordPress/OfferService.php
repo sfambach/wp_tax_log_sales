@@ -1054,7 +1054,8 @@ final class OfferService
 
     /**
      * After a sale through a platform without an interface: what he listed there is gone with it (a classified ad, one piece). The
-     * row goes back to «Vorbereitet» — the task «einstellen» comes again while something is free.
+     * row goes back to «Vorbereitet» — the task «einstellen» comes again while something is free. Only the model is written: the
+     * booking calls it inside its act; {@see self::tellPlatforms()} follows after the act.
      */
     public function soldOn(int $row): void
     {
@@ -1075,7 +1076,18 @@ final class OfferService
             $this->putNumber($row, $this->field('offer_shown'), $offer->shown - 1.0, 'unit_piece');
         }
 
-        $this->retell($row);
+        $this->offers = null;
+        $this->shares = null;
+    }
+
+    /** After a sale (or a change by hand) of a platform row: the platforms with an interface of its offer hear what is left. Never throws. */
+    public function tellPlatforms(int $row): void
+    {
+        try {
+            $this->retell($row);
+        } catch (SalesError $error) {
+            error_log('Taxmod Sales: platforms after sale: ' . $error->getMessage());
+        }
     }
 
     /**
