@@ -992,7 +992,7 @@ final class OfferService
         $kind = $this->kindOf($material);
 
         return OfferText::compose($this->blocks($this->usesOf($material, $kind)), OfferText::values($title, $description, $project, $repository, $count, $price, $postage, $this->unitCost($material), self::defaults()['packing'],
-            $this->consumables($material), self::consumablesContents(), OfferText::methods($this->methodsOf($methods)), $kind, $this->notSupplied($material), self::sellerItems()));
+            $this->consumables($material), self::consumablesContents(), OfferText::methods($offered = $this->methodsOf($methods)), $kind, $this->notSupplied($material), self::sellerItems(), count($offered)));
     }
 
     /**
