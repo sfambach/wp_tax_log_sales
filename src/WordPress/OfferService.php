@@ -633,6 +633,8 @@ final class OfferService
             throw SalesError::offerIncomplete(implode(', ', $offer->missing()));
         }
 
+        $this->refuseUnpriced($offer->methods);
+
         $channel = $this->channelOf($offer);
         $answer  = $this->onChannel(fn (): array => $channel->prepare(new ChannelOffer(
             $offer->id,
@@ -640,10 +642,11 @@ final class OfferService
             $this->platformText($offer),
             $this->showing($offer),
             (float) $offer->price,
-            $offer->postage,
+            // 29.12.: the first method's price at the channel is the cheapest chosen today, not a stored postage that has not followed yet.
+            self::cheapest($this->methodsOf($offer->methods)) ?? $offer->postage,
             $this->images((int) $offer->material),
             $offer->category,
-            array_map(static fn (array $m): array => ['name' => $m['name'], 'service' => $m['service'], 'carrier' => $m['carrier'], 'cost' => (float) ($m['cost'] ?? 0)],
+            array_map(static fn (array $m): array => ['name' => $m['name'], 'service' => $m['service'], 'carrier' => $m['carrier'], 'cost' => (float) $m['cost']],
                 array_values(array_filter($this->methodsOf($offer->methods), static fn (array $m): bool => $m['service'] !== ''))),
         )));
         $s        = $this->roles();
@@ -664,6 +667,8 @@ final class OfferService
         if ($offer->state() !== Offer::PREPARED) {
             throw SalesError::offerState($offer->state());
         }
+
+        $this->refuseUnpriced($offer->methods);
 
         $channel = $this->channelOf($offer);
         $listing = $this->onChannel(fn (): string => $channel->publish($offer->ebayOffer, $entered));
@@ -1489,6 +1494,21 @@ final class OfferService
         usort($out, static fn (array $a, array $b): int => [$a['cost'] ?? PHP_FLOAT_MAX, $a['name']] <=> [$b['cost'] ?? PHP_FLOAT_MAX, $b['name']]);
 
         return $out;
+    }
+
+    /**
+     * 29.12. (Angebot 147961): a chosen shipping method without a price stops «vorbereiten» and «einstellen» — it would reach the channel
+     * as 0,00 €, free shipping nobody chose. A price entered as 0 is a price and goes as it is.
+     *
+     * @param list<int> $ids
+     */
+    private function refuseUnpriced(array $ids): void
+    {
+        $unpriced = array_column(array_filter($this->methodsOf($ids), static fn (array $m): bool => $m['service'] !== '' && $m['cost'] === null), 'name');
+
+        if ($unpriced !== []) {
+            throw SalesError::shippingWithoutPrice(implode(', ', $unpriced));
+        }
     }
 
     /** @param list<array{cost: ?float}> $methods */

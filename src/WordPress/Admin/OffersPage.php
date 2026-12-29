@@ -858,6 +858,8 @@ final class OffersPage
         return match ($error->reason) {
             'nothing_chosen'   => __('No material chosen.', 'taxmod-sales'),
             'offer_incomplete' => sprintf(__('Still missing for the channel: %s', 'taxmod-sales'), implode(', ', array_map(self::missingName(...), explode(', ', $error->detail)))),
+            /* translators: %s: the shipping methods without a price */
+            'shipping_without_price' => sprintf(__('No price for the shipping method: %s. Enter the price (Settings › Shipping) or untick the method; otherwise it would go to the platform as 0,00 €.', 'taxmod-sales'), $error->detail),
             'offer_state'      => sprintf(__('Not possible in status «%s».', 'taxmod-sales'), self::stateNames()[$error->detail] ?? $error->detail),
             'no_offer_model'   => __('The offers model is not installed yet.', 'taxmod-sales'),
             'no_channel'       => __('The eBay module cannot list offers yet (update wp_tax_api_ebay).', 'taxmod-sales'),

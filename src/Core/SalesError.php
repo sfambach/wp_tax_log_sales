@@ -127,6 +127,12 @@ final class SalesError extends \RuntimeException
         return new self('offer_incomplete', $missing, sprintf('The offer lacks: %s.', $missing));
     }
 
+    /** 29.12. (Angebot 147961): a shipping method without a price never goes to the channel as 0,00 € — only a price entered as 0 does. */
+    public static function shippingWithoutPrice(string $methods): self
+    {
+        return new self('shipping_without_price', $methods, sprintf('These shipping methods have no price: %s.', $methods));
+    }
+
     public static function offerState(string $state): self
     {
         return new self('offer_state', $state, sprintf('Not possible while the offer is «%s».', $state));
