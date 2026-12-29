@@ -256,6 +256,7 @@ return [
         'Staging undone sale %s'                                                         => 'Bereitstellung zurück Verkauf %s',
         'Status'                                                                         => 'Stand',
         'Still missing for %1$s: %2$s'                                                   => 'Für %1$s fehlt noch: %2$s',
+        'No price for the shipping method: %s. Enter the price (Settings › Shipping) or untick the method; otherwise it would go to the platform as 0,00 €.' => 'Kein Preis für die Versandart: %s. Preis eintragen (Einstellungen › Versand) oder die Versandart abwählen, sonst ginge sie mit 0,00 € an die Plattform.',
         'Still missing for the channel: %s'                                              => 'Für die Plattform fehlt noch: %s',
         'Suggestion: %s'                                                                 => 'Vorschlag: %s',
         'Sync incomplete: %s'                                                            => 'Abgleich unvollständig: %s',
