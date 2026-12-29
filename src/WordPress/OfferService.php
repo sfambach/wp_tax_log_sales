@@ -642,7 +642,8 @@ final class OfferService
             $this->platformText($offer),
             $this->showing($offer),
             (float) $offer->price,
-            $offer->postage,
+            // 29.12.: the first method's price at the channel is the cheapest chosen today, not a stored postage that has not followed yet.
+            self::cheapest($this->methodsOf($offer->methods)) ?? $offer->postage,
             $this->images((int) $offer->material),
             $offer->category,
             array_map(static fn (array $m): array => ['name' => $m['name'], 'service' => $m['service'], 'carrier' => $m['carrier'], 'cost' => (float) $m['cost']],

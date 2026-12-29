@@ -107,6 +107,8 @@ $code = (string) file_get_contents(dirname(__DIR__, 2) . '/src/WordPress/OfferSe
 check('«vorbereiten» and «einstellen» both ask before the channel', substr_count($code, '$this->refuseUnpriced($offer->methods);') === 2);
 check('no missing price is turned into 0 on the way to the channel', ! str_contains($code, '(float) ($m[\'cost\'] ?? 0)'));
 
+check('the channel gets today\'s cheapest method as its first price', str_contains($code, 'self::cheapest($this->methodsOf($offer->methods)) ?? $offer->postage,'));
+
 $page = (string) (new ReflectionMethod(\TaxmodSales\WordPress\Admin\OffersPage::class, 'reason'))->invoke(null, (new ReflectionMethod(\TaxmodSales\Core\SalesError::class, 'shippingWithoutPrice'))->invoke(null, '__up Brief Groß'));
 check('the page names the method in the reader\'s words', str_contains($page, '__up Brief Groß') && str_contains($page, '0,00'), $page);
 
