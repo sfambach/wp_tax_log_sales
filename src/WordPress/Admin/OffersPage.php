@@ -792,7 +792,7 @@ final class OffersPage
         $rows = [];
 
         foreach ($this->service->controls($offer->id, $form) as $row) {
-            if ((string) $row['field'] === $text) {
+            if ((string) ($row['field'] ?? '') === $text) {  // «Porto ab» is a shown row without a field
                 $row['control'] = '<div class="taxmod-offer-text"' . ($own ? '' : ' hidden') . '>' . $row['control'] . '</div>';
             }
             $rows[] = ['label' => $row['label'], 'control' => $row['control']];
