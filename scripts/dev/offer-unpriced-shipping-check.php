@@ -37,7 +37,14 @@ function check(string $what, bool $passed, string $detail = ''): void
 
 wp_set_current_user(1);
 
-$text  = taxmodSaatKnoten(Branch::DataTypes, 'Text');
+// Earth 29.12. (20261229-222053-s3): a copy without the option of the branch data-types has no «Text» by name there — the check finds the
+// type by what it is, not where it hangs.
+$text  = (int) ((new \Taxmod\WordPress\Persistence\WpdbNodeRepository())->byImplementations([\Taxmod\Core\Model\Type\TextType::class])[\Taxmod\Core\Model\Type\TextType::class] ?? null)?->id;
+
+if ($text === 0) {
+    fwrite(STDERR, "No text data type in this installation.\n");
+    exit(2);
+}
 $model = (int) get_option('taxmod_branch_' . str_replace('-', '_', Branch::Model->value) . '_id', 0);
 $line  = static fn (string $ref, string $node, string $name): array => ['op' => 'add_field', 'ref' => $ref, 'node' => $node, 'target' => $text, 'name' => $name, 'kind' => 'composition', 'multiplicity' => '0..1'];
 $offerFields = ['offer_material', 'offer_count', 'offer_price', 'offer_postage', 'offer_text', 'offer_ebay_offer', 'offer_listing'];
