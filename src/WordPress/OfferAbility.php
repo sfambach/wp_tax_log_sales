@@ -49,7 +49,7 @@ final class OfferAbility
                 }
             },
             'permission_callback' => static fn (mixed $input = null): bool => current_user_can(SalesRights::SELL)
-                && (! is_array($input) || ($input['do'] ?? 'check') === 'check' || current_user_can('manage_options')),
+                && (! is_array($input) || ($input['do'] ?? 'check') === 'check' || current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);
     }
