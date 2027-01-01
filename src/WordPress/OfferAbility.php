@@ -1,0 +1,56 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodSales\WordPress;
+
+/**
+ * 01.01.2027 (Stefan: «du kannst es ruhig einstellen … wir wollen die ja auch vorantreiben»): an offer's way to its channel
+ * over the connector — the same service calls as the offers page's «Vorbereiten» and «Einstellen», nothing of its own.
+ * do=check reads only; prepare creates it unpublished at the channel; publish lists it.
+ */
+final class OfferAbility
+{
+    public const NAME = 'taxmod-sales/offer-channel';
+
+    public function register(): void
+    {
+        if (! function_exists('wp_register_ability')) {
+            return;
+        }
+
+        wp_register_ability(self::NAME, [
+            'label'               => __('Offer to its channel', 'taxmod-sales'),
+            'description'         => 'An offer (record of «Angebote») on its way to its platform, as the offers page does it. do=check (default) reads only: state (draft/prepared/listed), what is missing, why the platform is not ready, quantity, price, postage, shipping methods with today\'s price, image addresses. do=prepare creates or updates it unpublished at the platform (eBay: inventory item + offer) and stores eBay\'s offer id. do=publish lists a prepared offer and answers the listing address. Refusals come back with the platform\'s own words.',
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'                 => 'object',
+                'properties'           => [
+                    'offer' => ['type' => 'integer', 'minimum' => 1],
+                    'do'    => ['type' => 'string', 'enum' => ['check', 'prepare', 'publish'], 'default' => 'check'],
+                ],
+                'required'             => ['offer'],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => static function (mixed $input = null): mixed {
+                $input = is_array($input) ? $input : [];
+                $id    = (int) ($input['offer'] ?? 0);
+
+                try {
+                    $service = new OfferService();
+
+                    match ((string) ($input['do'] ?? 'check')) {
+                        'prepare' => $service->prepare($id),
+                        'publish' => $service->publish($id),
+                        default   => null,
+                    };
+
+                    return (new OfferService())->channelCheck($id);
+                } catch (\Throwable $e) {
+                    return new \WP_Error('taxmod_sales_refused', $e->getMessage());
+                }
+            },
+            'permission_callback' => static fn (mixed $input = null): bool => current_user_can(SalesRights::SELL)
+                && (! is_array($input) || ($input['do'] ?? 'check') === 'check' || current_user_can('manage_options')),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
+        ]);
+    }
+}

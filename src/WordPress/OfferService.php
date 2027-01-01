@@ -659,6 +659,33 @@ final class OfferService
         $this->retell($id);
     }
 
+    /**
+     * 01.01.2027: what the offer would hand its channel, read only — for the connector ability (Stefan: «du kannst es ruhig
+     * einstellen»), so a blocker is named before anything goes to eBay.
+     *
+     * @return array<string, mixed>
+     */
+    public function channelCheck(int $id): array
+    {
+        $offer   = $this->offer($id);
+        $methods = $this->methodsOf($offer->methods);
+
+        return [
+            'offer'     => $offer->id,
+            'title'     => $offer->title,
+            'state'     => $offer->state(),
+            'missing'   => $offer->missing(),
+            'not_ready' => $this->notReadyFor($offer),
+            'quantity'  => $this->showing($offer),
+            'price'     => $offer->price,
+            'postage'   => self::cheapest($methods) ?? $offer->postage,
+            'methods'   => array_map(static fn (array $m): array => ['name' => $m['name'], 'service' => $m['service'], 'cost' => $m['cost']], $methods),
+            'images'    => $offer->material === null ? [] : $this->images((int) $offer->material),
+            'ebay_offer' => $offer->ebayOffer,
+            'listing'   => $offer->listingAddress(),
+        ];
+    }
+
     /** Goes live; by hand he enters where he posted it. */
     public function publish(int $id, string $entered = ''): string
     {

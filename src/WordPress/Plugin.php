@@ -100,6 +100,7 @@ final class Plugin
         SalesRights::boot();
         add_action('admin_init', [SalesService::class, 'handOverStructure']);
         add_action('wp_abilities_api_init', static fn () => (new FeesAbility())->register());
+        add_action('wp_abilities_api_init', static fn () => (new OfferAbility())->register());
         // D-1394: the roles this module reads, so the modeller can say which are not set on this site.
         add_filter('taxmod_roles', static function (array $roles): array {
             foreach (Sales::ROLES as $group => $keys) {
