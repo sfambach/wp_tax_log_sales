@@ -19,7 +19,7 @@ final class OfferAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Offer to its channel', 'taxmod-sales'),
-            'description'         => 'An offer (record of «Angebote») on its way to its platform, as the offers page does it. do=check (default) reads only: state (draft/prepared/listed), what is missing, why the platform is not ready, quantity, price, postage, shipping methods with today\'s price, image addresses. do=prepare creates or updates it unpublished at the platform (eBay: inventory item + offer) and stores eBay\'s offer id. do=publish lists a prepared offer and answers the listing address. Refusals come back with the platform\'s own words.',
+            'description'         => 'An offer (record of «Angebote») on its way to its platform, as the offers page does it. do=check (default) reads only: state (draft/prepared/listed), what is missing, why the platform is not ready, quantity, price, postage, shipping methods with today\'s price, image addresses. do=prepare creates or updates it unpublished at the platform (eBay: inventory item + offer) and stores eBay\'s offer id. do=publish lists a prepared offer and answers the listing address. Refusals come back with the platform\'s own words. publish lists publicly at eBay: only where the owner has allowed listing (Stefan 01.01.2027), one offer first, its eBay page checked before more.',
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'                 => 'object',
@@ -30,6 +30,7 @@ final class OfferAbility
                 'required'             => ['offer'],
                 'additionalProperties' => false,
             ],
+            // mixed: the Abilities API hands the input untyped (null without input), checked below.
             'execute_callback'    => static function (mixed $input = null): mixed {
                 $input = is_array($input) ? $input : [];
                 $id    = (int) ($input['offer'] ?? 0);
@@ -44,10 +45,12 @@ final class OfferAbility
                     };
 
                     return (new OfferService())->channelCheck($id);
-                } catch (\Throwable $e) {
+                } catch (\RuntimeException $e) {
+                    // SalesError and the channel's refusals; a TypeError or Error is a bug and goes through (CD-10).
                     return new \WP_Error('taxmod_sales_refused', $e->getMessage());
                 }
             },
+            // mixed: as above, the API hands the input untyped.
             'permission_callback' => static fn (mixed $input = null): bool => current_user_can(SalesRights::SELL)
                 && (! is_array($input) || ($input['do'] ?? 'check') === 'check' || current_user_can(\Taxmod\WordPress\Rights::CONFIGURE)),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
