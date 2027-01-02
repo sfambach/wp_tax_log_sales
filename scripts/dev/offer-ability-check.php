@@ -2,6 +2,8 @@
 /**
  * 01.01.2027: the connector ability taxmod-sales/offer-channel — registered; do=check answers the offer's shape and writes
  * nothing; prepare and publish are refused without the configure right. No call to eBay.
+ * 02.01.2027 (Stefan: «bei der ESP 8266 R232 hast du 2,90 als Versand wieder reingenommen»): do=create with methods and
+ * do=refill leave a text that names the methods' postage, never the default 2,90 €.
  *
  *     php scripts/dev/offer-ability-check.php [path/to/wordpress]
  *
@@ -49,19 +51,23 @@ $model = (int) get_option('taxmod_branch_' . str_replace('-', '_', Branch::Model
 $line  = static fn (string $ref, string $node, string $name): array => ['op' => 'add_field', 'ref' => $ref, 'node' => $node, 'target' => $text, 'name' => $name, 'kind' => 'composition', 'multiplicity' => '0..1'];
 $offerFields = ['offer_material', 'offer_count', 'offer_price', 'offer_postage', 'offer_text', 'offer_ebay_offer', 'offer_listing'];
 $refs = taxmodBeispiel([
-    ['op' => 'create_node', 'ref' => 'offer', 'name' => '__up Angebote', 'parent' => $model],
-    ['op' => 'create_node', 'ref' => 'block', 'name' => '__up Angebotsbausteine', 'parent' => $model],
-    ['op' => 'create_node', 'ref' => 'thing', 'name' => '__up Material', 'parent' => $model],
+    // 02.01.2027: «Bezeichnung» on a common parent, inherited — do=create names the offer after its material.
+    ['op' => 'create_node', 'ref' => 'sales', 'name' => '__up Verkauf', 'parent' => $model],
+    $line('label', '@sales', '__up Bezeichnung'),
+    ['op' => 'create_node', 'ref' => 'offer', 'name' => '__up Angebote', 'parent' => '@sales'],
+    ['op' => 'create_node', 'ref' => 'block', 'name' => '__up Angebotsbausteine', 'parent' => '@sales'],
+    ['op' => 'create_node', 'ref' => 'thing', 'name' => '__up Material', 'parent' => '@sales'],
     ['op' => 'create_node', 'ref' => 'methods', 'name' => '__up Versandarten', 'parent' => $model],
     ['op' => 'add_field', 'ref' => 'offer_methods', 'node' => '@offer', 'target' => '@methods', 'name' => '__up Versandarten', 'kind' => 'aggregation', 'multiplicity' => '0..*'],
     ['op' => 'create_record', 'ref' => 'maxi', 'node' => '@methods'],
     ['op' => 'create_record', 'ref' => 'gross', 'node' => '@methods'],
     ['op' => 'create_record', 'ref' => 'free', 'node' => '@methods'],
     ...array_map(static fn (string $role): array => $line($role, '@offer', '__up ' . $role), $offerFields),
-    $line('label', '@block', '__up Bezeichnung'), $line('block_text', '@block', '__up Text'),
+    $line('block_text', '@block', '__up Text'),
     ['op' => 'create_record', 'ref' => 'b1', 'node' => '@block'],
     ['op' => 'set_values', 'record' => '@b1', 'values' => ['@label' => '__up Kosten', '@block_text' => 'Porto: {porto}']],
     ['op' => 'create_record', 'ref' => 'm1', 'node' => '@thing'],
+    ['op' => 'set_values', 'record' => '@m1', 'values' => ['@label' => '__up Platine']],
 ]);
 $values = [(string) $refs['offer_material'] => (string) $refs['m1'], (string) $refs['offer_count'] => '1', (string) $refs['offer_price'] => '4.9',
     (string) $refs['offer_postage'] => '2.9', (string) $refs['offer_methods'] => [(string) $refs['maxi']]];
@@ -110,11 +116,26 @@ if ($ability !== null) {
     check('its methods carry today\'s price', ($seen['methods'][0]['cost'] ?? null) === 2.9, wp_json_encode($seen['methods'] ?? []));
     check('do=check writes nothing', (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->options}") . '/' . md5((string) wp_json_encode(get_option('taxmod_roles'))) === $before);
 
+    $made = $ability->execute(['do' => 'create', 'material' => (int) $refs['m1'], 'price' => 3.9, 'methods' => [(int) $refs['free']]]);
+    check('do=create with methods answers, no error', is_array($made), is_wp_error($made) ? $made->get_error_message() : gettype($made));
+    $made  = is_array($made) ? $made : [];
+    $madeText = (int) ($made['offer'] ?? 0) > 0 ? (new OfferService())->offer((int) $made['offer'])->text : '';
+    check('the new offer has the price given', ($made['price'] ?? null) === 3.9, wp_json_encode($made['price'] ?? null));
+    check('its postage follows the methods given', ($made['postage'] ?? null) === 0.0, wp_json_encode($made['postage'] ?? null));
+    check('its text names the methods\' postage, not the default', str_contains($madeText, 'Porto: 0,00') && ! str_contains($madeText, '2,90'), $madeText);
+
+    taxmodBeispiel([['op' => 'set_values', 'record' => (string) $refs['o1'], 'values' => [(string) $refs['offer_methods'] => [(string) $refs['free']]]]]);
+    $filled = $ability->execute(['offer' => (int) $refs['o1'], 'do' => 'refill']);
+    $filledText = (new OfferService())->offer((int) $refs['o1'])->text;
+    check('do=refill answers, no error', is_array($filled), is_wp_error($filled) ? $filled->get_error_message() : gettype($filled));
+    check('do=refill lets the postage follow methods written past the page', is_array($filled) && ($filled['postage'] ?? null) === 0.0, wp_json_encode(is_array($filled) ? ($filled['postage'] ?? null) : null));
+    check('do=refill names that postage in the text', str_contains($filledText, 'Porto: 0,00'), $filledText);
+
     $seller = wp_insert_user(['user_login' => '__up_seller_' . wp_rand(), 'user_pass' => wp_generate_password(), 'role' => 'subscriber']);
     (new WP_User($seller))->add_cap(\TaxmodSales\WordPress\SalesRights::SELL);
     wp_set_current_user($seller);
 
-    foreach (['prepare', 'publish', 'adopt', 'create'] as $do) {
+    foreach (['prepare', 'publish', 'adopt', 'create', 'refill'] as $do) {
         $answer = $ability->execute(['offer' => (int) $refs['o1'], 'do' => $do]);
         check("$do without the configure right is refused", is_wp_error($answer));
     }

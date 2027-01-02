@@ -375,6 +375,35 @@ final class OfferService
         return $id;
     }
 
+    /**
+     * 02.01.2027 (Stefan: «bei der ESP 8266 R232 hast du 2,90 als Versand wieder reingenommen»): a new offer with its price and
+     * shipping methods given at once, and the text filled from them — so it never names the default postage or the suggested
+     * price beside what the offer really has. One act with {@see create()}; «Löschen» takes it back while it is a draft.
+     *
+     * @param list<int> $methods records of «Versandarten»; empty keeps what the rules propose
+     */
+    public function createWith(int $material, ?float $price = null, array $methods = []): int
+    {
+        $id = 0;
+        ModelDoor::inAct(function () use ($material, $price, $methods, &$id): void {
+            $id = $this->create($material);
+
+            if ($price !== null && $price > 0) {
+                $this->putNumber($id, $this->roles()->field('offer_price'), $price, 'currency_default');
+            }
+
+            if ($methods !== [] && $this->field('offer_methods') > 0) {
+                $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->field('offer_methods') => array_map('strval', $methods)]]]);
+            }
+
+            $this->offers = null;
+            $this->shares = null;
+            $this->refill($id);
+        });
+
+        return $id;
+    }
+
     /** Stefan 07.12. «nimm den EK»: the price a new offer of the material proposes (cost, packing, markup, consumables; ,90). */
     public function suggestedPrice(int $material): ?float
     {
@@ -420,7 +449,10 @@ final class OfferService
             throw SalesError::offerIncomplete('material');
         }
 
-        $text = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage, $offer->methods);
+        // 02.01.2027: methods written past the offers page (the connector) leave the postage behind; it follows them first.
+        $this->followMethods($id);
+        $offer = $this->offer($id);
+        $text  = $this->compose($offer->material, $offer->title, $offer->count, $offer->price, $offer->postage, $offer->methods);
         $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [(string) $this->roles()->field('offer_text') => $text]]]);
         $this->offers = null;
         $this->shares = null;

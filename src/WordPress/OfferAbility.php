@@ -19,7 +19,7 @@ final class OfferAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Offer to its channel', 'taxmod-sales'),
-            'description'         => 'An offer (record of «Angebote») on its way to its platform, as the offers page does it. do=check (default) reads only: state (draft/prepared/listed), what is missing, why the platform is not ready, quantity, price, postage, shipping methods with today\'s price, image addresses. do=create with material (and optionally price) makes a draft offer as the page\'s «Anlegen» does and answers its check. do=prepare creates or updates it unpublished at the platform (eBay: inventory item + offer) and stores eBay\'s offer id. do=publish lists a prepared offer and answers the listing address. do=adopt with listing (eBay item number) takes over a listing he made by hand for a draft offer: eBay gets the SKU taxmod-<offer> and migrates it into the Inventory API, it keeps running, its quantity is then set from stock and quota. Refusals come back with the platform\'s own words. publish lists publicly at eBay: only where the owner has allowed listing (Stefan 01.01.2027), one offer first, its eBay page checked before more.',
+            'description'         => 'An offer (record of «Angebote») on its way to its platform, as the offers page does it. do=check (default) reads only: state (draft/prepared/listed), what is missing, why the platform is not ready, quantity, price, postage, shipping methods with today\'s price, image addresses. do=create with material (and optionally price and methods, records of «Versandarten») makes a draft offer as the page\'s «Anlegen» does, its text filled from them, and answers its check. do=refill fills the text again from the standard texts and the offer as it stands (the page\'s «Text neu füllen»; a text changed by hand is lost), the postage following its methods. do=prepare creates or updates it unpublished at the platform (eBay: inventory item + offer) and stores eBay\'s offer id. do=publish lists a prepared offer and answers the listing address. do=adopt with listing (eBay item number) takes over a listing he made by hand for a draft offer: eBay gets the SKU taxmod-<offer> and migrates it into the Inventory API, it keeps running, its quantity is then set from stock and quota. Refusals come back with the platform\'s own words. publish lists publicly at eBay: only where the owner has allowed listing (Stefan 01.01.2027), one offer first, its eBay page checked before more.',
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'                 => 'object',
@@ -27,8 +27,9 @@ final class OfferAbility
                     'offer'    => ['type' => 'integer', 'minimum' => 1, 'description' => 'the offer; not with do=create'],
                     'material' => ['type' => 'integer', 'minimum' => 1, 'description' => 'do=create: the material offered'],
                     'price'    => ['type' => 'number', 'exclusiveMinimum' => 0, 'description' => 'do=create: price per piece instead of the suggested one (e.g. the price a listing made by hand already has)'],
+                    'methods'  => ['type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1], 'description' => 'do=create: the shipping methods (records of «Versandarten») instead of what the rules propose'],
                     'listing' => ['type' => 'string', 'description' => 'do=adopt: the eBay item number of a listing made by hand'],
-                    'do'    => ['type' => 'string', 'enum' => ['check', 'create', 'prepare', 'publish', 'adopt'], 'default' => 'check'],
+                    'do'    => ['type' => 'string', 'enum' => ['check', 'create', 'refill', 'prepare', 'publish', 'adopt'], 'default' => 'check'],
                 ],
                 'additionalProperties' => false,
             ],
@@ -41,14 +42,13 @@ final class OfferAbility
                     $service = new OfferService();
 
                     if (($input['do'] ?? '') === 'create') {
-                        $id = $service->create((int) ($input['material'] ?? 0));
-
-                        if (isset($input['price']) && (float) $input['price'] > 0) {
-                            $service->putNumber($id, $service->roles()->field('offer_price'), (float) $input['price'], 'currency_default');
-                        }
+                        $price   = isset($input['price']) ? (float) $input['price'] : null;
+                        $methods = array_values(array_filter(array_map('intval', is_array($input['methods'] ?? null) ? $input['methods'] : []), static fn (int $m): bool => $m > 0));
+                        $id      = $service->createWith((int) ($input['material'] ?? 0), $price, $methods);
                     }
 
                     match ((string) ($input['do'] ?? 'check')) {
+                        'refill'  => $service->refill($id),
                         'prepare' => $service->prepare($id),
                         'publish' => $service->publish($id),
                         'adopt'   => $service->adopt($id, (string) ($input['listing'] ?? '')),
