@@ -152,8 +152,9 @@ final class OfferTest extends TestCase
     {
         $v = OfferText::values('VB', '', 'VB', 'https://github.com/necroware/voltage-blaster', 5.0, 2.0, 2.9, 0.72, 0.15);
 
-        self::assertSame('0,72 €', $v['material']);
-        self::assertSame('1,13 €', $v['gewinn']);
+        self::assertSame('0,80 €', $v['material']);
+        self::assertSame('0,20 €', $v['verpackung']);
+        self::assertSame('1,00 €', $v['gewinn']);
         self::assertSame('2,90 €', $v['porto']);
         self::assertSame('necroware/voltage-blaster', $v['github']);
         self::assertSame('5', $v['anzahl']);
@@ -214,13 +215,27 @@ final class OfferTest extends TestCase
         self::assertNull(OfferText::suggestedPrice(null, 0.50, 1.00));
     }
 
+    public function testCostLinesRoundUpToTenCents(): void
+    {
+        // Stefan 02.01.2027, ESP-RS232: 0,65 € material → 0,70 €, 0,50 € packing, 3,20 € price → 2,00 € profit.
+        $v = OfferText::values('ESP', '', '', '', 19.0, 3.2, 1.25, 0.65, 0.5);
+
+        self::assertSame('0,70 €', $v['material']);
+        self::assertSame('0,50 €', $v['verpackung']);
+        self::assertSame('2,00 €', $v['gewinn']);
+        self::assertSame('1,25 €', $v['porto']);
+        self::assertSame(0.7, OfferText::tenth(0.7));
+        self::assertSame(0.1, OfferText::tenth(0.01));
+        self::assertNull(OfferText::tenth(null));
+    }
+
     public function testConsumablesAreALineAndLowerTheProfit(): void
     {
         $v = OfferText::values('VB', '', '', '', 1.0, 5.9, 2.9, 2.0, 0.15, 1.5, 'Lötzinn, Strom');
 
         self::assertSame('1,50 €', $v['verbrauch']);
         self::assertSame('Lötzinn, Strom', $v['verbrauch_inhalt']);
-        self::assertSame('2,25 €', $v['gewinn']);
+        self::assertSame('2,20 €', $v['gewinn']);
         self::assertSame('', OfferText::values('VB', '', '', '', 1.0, 5.9, 2.9, 2.0, 0.15)['verbrauch']);
         self::assertSame(4.90, OfferText::suggestedPrice(2.0, 0.15, 1.0, 1.5));
     }
