@@ -96,6 +96,18 @@ final class FilterChannel implements Channel
         $this->ask('delete', ['offer_id' => $ref, 'record' => $record]);
     }
 
+    /**
+     * Stefan 02.01.2027: a listing he made by hand at the channel, taken over for the offer; it keeps running.
+     *
+     * @return array{ref: string, listing: string}
+     */
+    public function adopt(string $listing, int $record): array
+    {
+        $answer = $this->ask('migrate', ['record' => $record, 'listing_id' => $listing]);
+
+        return ['ref' => (string) ($answer['offer_id'] ?? ''), 'listing' => (string) ($answer['listing_id'] ?? $listing)];
+    }
+
     public function listingAddress(string $listing): string
     {
         return $listing === '' || $this->address === '' ? '' : sprintf($this->address, rawurlencode($listing));
