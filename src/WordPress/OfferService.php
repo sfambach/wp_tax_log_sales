@@ -713,6 +713,48 @@ final class OfferService
         return $listing;
     }
 
+    /**
+     * Stefan 02.01.2027 (card «Übernehmen per eBay-Migration»): a listing he made by hand becomes this draft's listing — it keeps
+     * running at the channel, from now on its quantity follows stock and quota like any listed offer.
+     */
+    public function adopt(int $id, string $listing): string
+    {
+        $offer   = $this->offer($id);
+        $listing = trim($listing);
+
+        if ($offer->state() !== Offer::DRAFT) {
+            throw SalesError::offerState($offer->state());
+        }
+
+        if ($offer->missing() !== []) {
+            throw SalesError::offerIncomplete(implode(', ', $offer->missing()));
+        }
+
+        $channel = $this->channelOf($offer);
+
+        if (! $channel instanceof \TaxmodSales\WordPress\Channel\FilterChannel || $listing === '') {
+            throw SalesError::fromChannel(__('Only a listing at a channel with an interface can be taken over, by its number.', 'taxmod-sales'));
+        }
+
+        $taken = $this->onChannel(fn (): array => $channel->adopt($listing, $offer->id));
+        $this->write([['op' => 'set_values', 'record' => (string) $id, 'values' => [
+            (string) $this->roles()->field('offer_ebay_offer') => $taken['ref'],
+            (string) $this->roles()->field('offer_listing')    => $taken['listing'],
+        ]]]);
+        $this->offers = null;
+        $this->shares = null;
+
+        $quantity = $this->showing($this->offer($id));
+
+        if ($quantity > 0) {
+            $this->onChannel(fn (): bool => $channel->quantity($taken['ref'], $id, $quantity));
+        }
+
+        $this->retell($id);
+
+        return $taken['listing'];
+    }
+
     /** D-1611: the listing ends, the offer stays prepared and can go live again. By hand: «Entfernt». */
     public function end(int $id): void
     {

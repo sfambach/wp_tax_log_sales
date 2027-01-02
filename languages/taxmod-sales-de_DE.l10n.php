@@ -42,6 +42,7 @@ return [
         'Profit (without packaging)' => 'Gewinn (ohne Verpackung)',
         'Fill sale fees from eBay' => 'Verkaufsgebühren aus eBay nachfüllen',
         'Offer to its channel' => 'Angebot zur Plattform',
+        'Only a listing at a channel with an interface can be taken over, by its number.' => 'Übernehmen geht nur bei einer Plattform mit Schnittstelle, über die Artikelnummer.',
         'Profit' => 'Gewinn',
         'packaging missing' => 'Verpackung fehlt',
         'Revenue %1$s − fees %2$s − postage %3$s − refund %4$s − purchase %5$s − packaging %6$s' => 'Erlös %1$s − Gebühren %2$s − Porto %3$s − Erstattung %4$s − Einstand %5$s − Verpackung %6$s',
