@@ -119,7 +119,7 @@ if ($ability !== null) {
     $made = $ability->execute(['do' => 'create', 'material' => (int) $refs['m1'], 'price' => 3.9, 'methods' => [(int) $refs['free']]]);
     check('do=create with methods answers, no error', is_array($made), is_wp_error($made) ? $made->get_error_message() : gettype($made));
     $made  = is_array($made) ? $made : [];
-    $madeText = (new OfferService())->offer((int) ($made['offer'] ?? 0))->text;
+    $madeText = (int) ($made['offer'] ?? 0) > 0 ? (new OfferService())->offer((int) $made['offer'])->text : '';
     check('the new offer has the price given', ($made['price'] ?? null) === 3.9, wp_json_encode($made['price'] ?? null));
     check('its postage follows the methods given', ($made['postage'] ?? null) === 0.0, wp_json_encode($made['postage'] ?? null));
     check('its text names the methods\' postage, not the default', str_contains($madeText, 'Porto: 0,00') && ! str_contains($madeText, '2,90'), $madeText);
