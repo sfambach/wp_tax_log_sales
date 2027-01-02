@@ -51,19 +51,23 @@ $model = (int) get_option('taxmod_branch_' . str_replace('-', '_', Branch::Model
 $line  = static fn (string $ref, string $node, string $name): array => ['op' => 'add_field', 'ref' => $ref, 'node' => $node, 'target' => $text, 'name' => $name, 'kind' => 'composition', 'multiplicity' => '0..1'];
 $offerFields = ['offer_material', 'offer_count', 'offer_price', 'offer_postage', 'offer_text', 'offer_ebay_offer', 'offer_listing'];
 $refs = taxmodBeispiel([
-    ['op' => 'create_node', 'ref' => 'offer', 'name' => '__up Angebote', 'parent' => $model],
-    ['op' => 'create_node', 'ref' => 'block', 'name' => '__up Angebotsbausteine', 'parent' => $model],
-    ['op' => 'create_node', 'ref' => 'thing', 'name' => '__up Material', 'parent' => $model],
+    // 02.01.2027: «Bezeichnung» on a common parent, inherited — do=create names the offer after its material.
+    ['op' => 'create_node', 'ref' => 'sales', 'name' => '__up Verkauf', 'parent' => $model],
+    $line('label', '@sales', '__up Bezeichnung'),
+    ['op' => 'create_node', 'ref' => 'offer', 'name' => '__up Angebote', 'parent' => '@sales'],
+    ['op' => 'create_node', 'ref' => 'block', 'name' => '__up Angebotsbausteine', 'parent' => '@sales'],
+    ['op' => 'create_node', 'ref' => 'thing', 'name' => '__up Material', 'parent' => '@sales'],
     ['op' => 'create_node', 'ref' => 'methods', 'name' => '__up Versandarten', 'parent' => $model],
     ['op' => 'add_field', 'ref' => 'offer_methods', 'node' => '@offer', 'target' => '@methods', 'name' => '__up Versandarten', 'kind' => 'aggregation', 'multiplicity' => '0..*'],
     ['op' => 'create_record', 'ref' => 'maxi', 'node' => '@methods'],
     ['op' => 'create_record', 'ref' => 'gross', 'node' => '@methods'],
     ['op' => 'create_record', 'ref' => 'free', 'node' => '@methods'],
     ...array_map(static fn (string $role): array => $line($role, '@offer', '__up ' . $role), $offerFields),
-    $line('label', '@block', '__up Bezeichnung'), $line('block_text', '@block', '__up Text'),
+    $line('block_text', '@block', '__up Text'),
     ['op' => 'create_record', 'ref' => 'b1', 'node' => '@block'],
     ['op' => 'set_values', 'record' => '@b1', 'values' => ['@label' => '__up Kosten', '@block_text' => 'Porto: {porto}']],
     ['op' => 'create_record', 'ref' => 'm1', 'node' => '@thing'],
+    ['op' => 'set_values', 'record' => '@m1', 'values' => ['@label' => '__up Platine']],
 ]);
 $values = [(string) $refs['offer_material'] => (string) $refs['m1'], (string) $refs['offer_count'] => '1', (string) $refs['offer_price'] => '4.9',
     (string) $refs['offer_postage'] => '2.9', (string) $refs['offer_methods'] => [(string) $refs['maxi']]];
