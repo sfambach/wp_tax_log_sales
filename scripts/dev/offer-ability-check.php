@@ -114,7 +114,7 @@ if ($ability !== null) {
     (new WP_User($seller))->add_cap(\TaxmodSales\WordPress\SalesRights::SELL);
     wp_set_current_user($seller);
 
-    foreach (['prepare', 'publish'] as $do) {
+    foreach (['prepare', 'publish', 'adopt', 'create'] as $do) {
         $answer = $ability->execute(['offer' => (int) $refs['o1'], 'do' => $do]);
         check("$do without the configure right is refused", is_wp_error($answer));
     }
