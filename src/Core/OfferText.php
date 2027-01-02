@@ -31,10 +31,17 @@ final class OfferText
             return null;
         }
 
-        $sum   = round($cost + max(0.0, $packing) + max(0.0, $markup) + max(0.0, $consumables), 2);
+        // Stefan 02.01.2027: from the cost lines as the text shows them, each up to full 10 cents; then up to ,90 as before.
+        $sum   = round((float) self::tenth($cost) + (float) self::tenth(max(0.0, $packing)) + max(0.0, $markup) + (float) self::tenth(max(0.0, $consumables)), 2);
         $euros = floor($sum);
 
         return $sum <= $euros + 0.90 ? $euros + 0.90 : $euros + 1.90;
+    }
+
+    /** Stefan 02.01.2027: a cost up to the next full 10 cents (0,65 → 0,70; 0,70 stays); null stays null. */
+    public static function tenth(?float $value): ?float
+    {
+        return $value === null ? null : ceil(round($value * 10, 6)) / 10;
     }
 
     /**
@@ -102,6 +109,10 @@ final class OfferText
     public static function values(string $title, string $description, string $project, string $repository, float $count, ?float $price, ?float $postage, ?float $material, ?float $packing, ?float $consumables = null, string $contents = '', string $methods = '', string $kind = '', array $notSupplied = [], string $sellerItems = '', int $methodCount = 0): array
     {
         $euro   = static fn (?float $v): string => $v === null ? '' : number_format($v, 2, ',', '.') . ' €';
+        // Stefan 02.01.2027 («keine 5-Cent-Beträge»): each cost line up to full 10 cents, the profit what the price leaves of them.
+        $material    = self::tenth($material);
+        $packing     = self::tenth($packing);
+        $consumables = self::tenth($consumables);
         $use    = $consumables !== null && $consumables > 0 ? $consumables : null;
         $profit = $price !== null && $material !== null ? $price - $material - ($packing ?? 0.0) - ($use ?? 0.0) : null;
 
